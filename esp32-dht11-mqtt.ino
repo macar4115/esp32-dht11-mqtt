@@ -127,7 +127,7 @@ String MqttUser = "";
 String MqttPass = "";
 String PublishTopic = "";
 String SubscribeTopic = "";
-int MqttPort;  // MQTT broker port
+int MqttPort = 1883;  // MQTT broker port (default 1883)
 
 // Flags
 bool timeInitialized = false;    // True after successful NTP synchronization
@@ -193,7 +193,7 @@ void loadDeviceModeConfig() {
   deviceMode = NORMAL_MODE;
   File file = SPIFFS.open("/device_mode.cfg", "r");
   if (!file) {
-    Serial.println("Device mode config file not found. Using NORMAL mode.");
+    Serial.println(F("Device mode config file not found. Using NORMAL mode."));
     deviceMode = NORMAL_MODE;
     return;
   }
@@ -206,7 +206,8 @@ void loadDeviceModeConfig() {
   } else {
     deviceMode = NORMAL_MODE;
   }
-  Serial.println("Selected Device Mode: " + modeStr);
+  Serial.print(F("Selected Device Mode: "));
+  Serial.println(modeStr);
   file.close();
 }
 
@@ -216,14 +217,9 @@ void loadDeviceModeConfig() {
  * Writes the current mode ("NORMAL", "CONFIG", or "SLEEP") to "/device_mode.cfg".
  */
 void saveDeviceModeConfig() {
-  if (!SPIFFS.begin(true)) {
-    Serial.println("Failed to mount SPIFFS for saving device mode!");
-    return;
-  }
-
   File file = SPIFFS.open("/device_mode.cfg", FILE_WRITE);
   if (!file) {
-    Serial.println("Failed to open device mode config file for writing!");
+    Serial.println(F("Failed to open device mode config file for writing!"));
     return;
   }
 
@@ -243,7 +239,8 @@ void saveDeviceModeConfig() {
 
   file.println(modeStr);
   file.close();
-  Serial.println("Device mode saved: " + modeStr);
+  Serial.print(F("Device mode saved: "));
+  Serial.println(modeStr);
 }
 
 /**
@@ -256,6 +253,7 @@ void saveDeviceModeConfig() {
  */
 bool loadWiFiMQTTConfig() {
   // Use default configuration values
+#ifdef USE_DEFAULT_CONFIG
   WifiSSID = WIFI_SSID;
   WifiPass = WIFI_PASS;
   MqttServer = MQTT_SERVER;
@@ -265,16 +263,13 @@ bool loadWiFiMQTTConfig() {
   MqttPass = MQTT_PASS;
   PublishTopic = PUBLISH_TOPIC;
   SubscribeTopic = SUBSCRIBE_TOPIC;
+#endif // USE_DEFAULT_CONFIG
 
   File configFile = SPIFFS.open("/config.json", "r");
   if (configFile) {
-    size_t size = configFile.size();
-    std::unique_ptr<char[]> buf(new char[size]);
-    configFile.readBytes(buf.get(), size);
+    StaticJsonDocument<512> doc;
+    DeserializationError error = deserializeJson(doc, configFile);
     configFile.close();
-
-    DynamicJsonDocument doc(512);
-    DeserializationError error = deserializeJson(doc, buf.get());
     if (!error) {
       WifiSSID = doc["wifiSSID"].as<String>();
       WifiPass = doc["wifiPass"].as<String>();
@@ -284,13 +279,17 @@ bool loadWiFiMQTTConfig() {
       MqttPass = doc["mqttPass"].as<String>();
       PublishTopic = doc["publishTopic"].as<String>();
       SubscribeTopic = doc["subscribeTopic"].as<String>();
-      Serial.println("Loaded MQTT configuration from SPIFFS");
+      if (doc.containsKey("mqttPort")) {
+        MqttPort = doc["mqttPort"].as<int>();
+      }
+      Serial.println(F("Loaded MQTT configuration from SPIFFS"));
       return true;
     } else {
-      Serial.println("Failed to parse config.json");
+      Serial.println(F("Failed to parse config.json"));
     }
+  } else {
+    Serial.println(F("config.json not found - using defaults"));
   }
-  Serial.println("Failed to open config.json for reading");
   return false;
 }
 
@@ -300,10 +299,11 @@ bool loadWiFiMQTTConfig() {
  * Writes configuration parameters to "/config.json" in JSON format.
  */
 void saveWiFiMQTTConfig() {
-  DynamicJsonDocument doc(512);
+  StaticJsonDocument<512> doc;
   doc["wifiSSID"] = WifiSSID;
   doc["wifiPass"] = WifiPass;
   doc["mqttServer"] = MqttServer;
+  doc["mqttPort"] = MqttPort;
   doc["mqttClientID"] = MqttClientID;
   doc["mqttUser"] = MqttUser;
   doc["mqttPass"] = MqttPass;
@@ -314,9 +314,9 @@ void saveWiFiMQTTConfig() {
   if (configFile) {
     serializeJson(doc, configFile);
     configFile.close();
-    Serial.println("Saved MQTT configuration to SPIFFS");
+    Serial.println(F("Saved MQTT configuration to SPIFFS"));
   } else {
-    Serial.println("Failed to open config file for writing");
+    Serial.println(F("Failed to open config file for writing"));
   }
 }
 
@@ -329,16 +329,11 @@ void saveWiFiMQTTConfig() {
  * @return A zero-padded, uppercase hexadecimal string representing the chip ID.
  */
 String getChipIdHex() {
-  uint32_t chipId = 0;
-
-  for (int i = 0; i < 17; i = i + 8) {
-    chipId |= ((ESP.getEfuseMac() >> (40 - i)) & 0xff) << i;
-  }
-
-  String chipIdHex = String(chipId, HEX);
-  chipIdHex.toUpperCase(); // Optional: make it uppercase
-  chipIdHex = chipIdHex.length() < 8 ? String("00000000").substring(chipIdHex.length()) + chipIdHex : chipIdHex; // zero pad
-  return chipIdHex;
+  uint64_t mac = ESP.getEfuseMac();
+  uint32_t chipId = (uint32_t)(mac & 0xFFFFFFFFUL);
+  char buf[9];
+  snprintf(buf, sizeof(buf), "%08lX", (unsigned long)chipId);
+  return String(buf);
 }
 
 /**
@@ -375,7 +370,7 @@ void beginWiFiMQTTConfig() {
 
   // Launch the configuration portal; blocks until connection is successful.
   if (!wifiMqttManager.autoConnect(apSSID.c_str())) {
-    Serial.println("Failed to connect and hit timeout");
+    Serial.println(F("Failed to connect and hit timeout"));
     ESP.restart();
   }
 
@@ -394,7 +389,8 @@ void beginWiFiMQTTConfig() {
   // Save new configuration to SPIFFS.
   saveWiFiMQTTConfig();
 
-  Serial.println("Connected to WiFi with SSID: " + WifiSSID);
+  Serial.print(F("Connected to WiFi with SSID: "));
+  Serial.println(WifiSSID);
 }
 
 /**
@@ -423,9 +419,7 @@ void initializeNTP() {
  */
 void connectToWiFi() {
   Serial.print(F("Connecting to WiFi: "));
-  Serial.print(WifiSSID);
-  Serial.print(F(" with password: "));
-  Serial.println(WifiPass);
+  Serial.println(WifiSSID);
   WiFi.begin(WifiSSID, WifiPass);
   for (int retryCount = 0; retryCount < 30; retryCount++) {
     if (WiFi.status() == WL_CONNECTED)
@@ -450,13 +444,13 @@ void connectToWiFi() {
  * Attempts an MQTT connection using stored credentials and subscribes to the configured topic.
  */
 void connectToMQTT() {
-  Serial.print("Connecting to MQTT...");
+  Serial.print(F("Connecting to MQTT..."));
   if (client.connect(MqttClientID.c_str(), MqttUser.c_str(), MqttPass.c_str())) {
-    Serial.println("Connected!");
+    Serial.println(F("Connected!"));
     updateDisplayFlag = true;                  // Update display for MQTT status
     client.subscribe(SubscribeTopic.c_str());  // Subscribe to incoming messages
   } else {
-    Serial.println("MQTT connection failed, retrying...");
+    Serial.println(F("MQTT connection failed, retrying..."));
   }
 }
 
@@ -470,14 +464,19 @@ void connectToMQTT() {
  * @param length Length of the payload.
  */
 void mqttCallback(char *topic, byte *payload, unsigned int length) {
-  String message(payload, length);
+  // Copy payload into a local buffer to avoid heap allocations
+  char msgbuf[128];
+  size_t copyLen = (length < sizeof(msgbuf) - 1) ? length : (sizeof(msgbuf) - 1);
+  if (copyLen > 0) memcpy(msgbuf, payload, copyLen);
+  msgbuf[copyLen] = '\0';
+
   Serial.print(F("Message received ["));
   Serial.print(topic);
   Serial.print(F("]: "));
-  Serial.println(message);
+  Serial.println(msgbuf);
 
-  if (String(topic) == SubscribeTopic) {
-    digitalWrite(LED_BUILTIN, message.equals(F("1")) ? LOW : HIGH);
+  if (SubscribeTopic.length() > 0 && strcmp(topic, SubscribeTopic.c_str()) == 0) {
+    digitalWrite(LED_BUILTIN, (strcmp(msgbuf, "1") == 0) ? LOW : HIGH);
   }
 }
 
@@ -533,6 +532,9 @@ void mqttTask(void *pvParameters) {
       connectToMQTT();
       if (!client.connected()) {
         mqttFailCount++;
+        int backoff = mqttFailCount;
+        if (backoff > 10) backoff = 10;
+        vTaskDelay(pdMS_TO_TICKS(1000 * backoff));
         if (mqttFailCount >= MQTT_FAIL_THRESHOLD) {
           Serial.println(F("Multiple MQTT failures detected. Launching WiFi/MQTT Manager."));
           deviceMode = CONFIG_MODE;
@@ -567,19 +569,19 @@ void sensorTask(void *pvParameters) {
     // Validate sensor readings
     if (!isnan(sensorData.humidity) && !isnan(sensorData.temperature)) {
       if (xQueueSend(sensorQueue, &sensorData, portMAX_DELAY) == pdTRUE) {
-        Serial.println("Sensor data sent to sensorQueue");
+        Serial.println(F("Sensor data sent to sensorQueue"));
       } else {
-        Serial.println("Failed to send sensor data to sensorQueue");
+        Serial.println(F("Failed to send sensor data to sensorQueue"));
       }
 
       if (xQueueOverwrite(displayQueue, &sensorData) == pdTRUE) {
-        Serial.println("Sensor data sent to displayQueue");
+        Serial.println(F("Sensor data sent to displayQueue"));
         updateDisplayFlag = true;
       } else {
-        Serial.println("Failed to send sensor data to displayQueue");
+        Serial.println(F("Failed to send sensor data to displayQueue"));
       }
     } else {
-      Serial.println("DHT sensor read failed!");
+      Serial.println(F("DHT sensor read failed!"));
     }
     vTaskDelay(pdMS_TO_TICKS(20000));  // Delay before the next reading
   }
@@ -597,14 +599,14 @@ void publishTask(void *pvParameters) {
   char payload[100];
   while (true) {
     if (xQueueReceive(sensorQueue, &sensorData, pdMS_TO_TICKS(200))) {
-      Serial.println("Data received from sensorQueue: Hum=" + String(sensorData.humidity) + ", Temp=" + String(sensorData.temperature) + ", HeatIndex=" + String(sensorData.heatIndex));
+      Serial.println(String(F("Data received from sensorQueue: Hum=")) + String(sensorData.humidity) + String(F(", Temp=")) + String(sensorData.temperature) + String(F(", HeatIndex=")) + String(sensorData.heatIndex));
       snprintf(payload, sizeof(payload), "field1=%.2f&field2=%.2f&field3=%.2f&status=MQTTPUBLISH",
                sensorData.humidity, sensorData.temperature, sensorData.heatIndex);
       if (client.connected()) {
         if (client.publish(PublishTopic.c_str(), payload)) {
-          Serial.println("Published: " + String(payload));
+          Serial.println(String(F("Published: ")) + String(payload));
         } else {
-          Serial.println("Publish failed!");
+          Serial.println(F("Publish failed!"));
         }
       }
     }
@@ -642,24 +644,31 @@ void displayTask(void *pvParameters) {
       // Clear sensor information region
       display.fillRect(0, 16, 84, 32, WHITE);
       display.setCursor(0, 16);
-      display.print("WiFi:" + String(WiFi.status() == WL_CONNECTED ? "OK" : "NO"));
-      display.println(" MQT:" + String(client.connected() ? "OK" : "NO"));
+      display.print(WiFi.status() == WL_CONNECTED ? "WiFi:OK" : "WiFi:NO");
+      display.print(" ");
+      display.println(client.connected() ? "MQT:OK" : "MQT:NO");
       if (xQueuePeek(displayQueue, &sensorData, pdMS_TO_TICKS(200)) == pdTRUE) {
-        display.println("Hum:" + String(sensorData.humidity) + "%");
-        display.println("Temp:" + String(sensorData.temperature) + "C");
-        display.println("Heat:" + String(sensorData.heatIndex) + "C");
+        char buf[24];
+        snprintf(buf, sizeof(buf), "Hum:%.1f%%", sensorData.humidity);
+        display.println(buf);
+        snprintf(buf, sizeof(buf), "Temp:%.1fC", sensorData.temperature);
+        display.println(buf);
+        snprintf(buf, sizeof(buf), "Heat:%.1fC", sensorData.heatIndex);
+        display.println(buf);
       }
       display.display();
 #elif SCREEN_SELECTION == SCREEN_SELECTION_LCD
       // Update 16x2 LCD Display
       lcd.clear();
       lcd.setCursor(0, 0);
-      String status = "WiFi:" + String(WiFi.status() == WL_CONNECTED ? "OK" : "NO") + " MQTT:" + String(client.connected() ? "OK" : "NO");
+      char status[32];
+      snprintf(status, sizeof(status), "WiFi:%s MQTT:%s", WiFi.status() == WL_CONNECTED ? "OK" : "NO", client.connected() ? "OK" : "NO");
       lcd.print(status);
       lcd.setCursor(0, 1);
       if (xQueuePeek(displayQueue, &sensorData, pdMS_TO_TICKS(200)) == pdTRUE) {
-        lcd.print("T:" + String(sensorData.temperature, 1) + "C ");
-        lcd.print("H:" + String(sensorData.humidity, 1) + "%");
+        char line2[32];
+        snprintf(line2, sizeof(line2), "T:%.1fC H:%.1f%%", sensorData.temperature, sensorData.humidity);
+        lcd.print(line2);
       }
 #endif
       updateDisplayFlag = false;
@@ -700,7 +709,7 @@ void setup() {
 
   // Initialize SPIFFS early if needed
   if (!SPIFFS.begin(true)) {
-    Serial.println("Failed to mount SPIFFS in setup!");
+    Serial.println(F("Failed to mount SPIFFS in setup!"));
   }
 
   pinMode(LED_BUILTIN, OUTPUT);
@@ -730,7 +739,15 @@ void setup() {
   } else if (deviceMode == SLEEP_MODE) {
     // Implement sleep mode if necessary
   }
-  loadWiFiMQTTConfig();
+  bool loaded = loadWiFiMQTTConfig();
+
+  #ifdef USE_DEFAULT_CONFIG
+  //Write default config to SPIFFS if not already present
+  if (!loaded) {
+    saveWiFiMQTTConfig();
+  }
+  #endif  // USE_DEFAULT_CONFIG
+
 
   WiFi.mode(WIFI_STA);
   client.setServer(MqttServer.c_str(), MqttPort);
@@ -742,9 +759,9 @@ void setup() {
 
   // Create FreeRTOS tasks
   xTaskCreatePinnedToCore(wifiTask, "WiFiTask", 2048, NULL, 1, NULL, 0);
-  xTaskCreatePinnedToCore(mqttTask, "MQTTTask", 4096, NULL, 1, NULL, 0);
+  xTaskCreatePinnedToCore(mqttTask, "MQTTTask", 3072, NULL, 1, NULL, 0);
   xTaskCreatePinnedToCore(sensorTask, "SensorTask", 2048, NULL, 1, NULL, 1);
-  xTaskCreatePinnedToCore(publishTask, "PublishTask", 4096, NULL, 1, NULL, 1);
+  xTaskCreatePinnedToCore(publishTask, "PublishTask", 3072, NULL, 1, NULL, 1);
   xTaskCreatePinnedToCore(displayTask, "DisplayTask", 2048, NULL, 1, NULL, 1);
 }
 
