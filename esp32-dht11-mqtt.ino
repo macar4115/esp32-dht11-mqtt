@@ -9,7 +9,7 @@
  * and displays sensor readings on a selected display.
  *
  * Hardware: ESP32, DHT11, Nokia 5110 LCD/PCD8544, optional DS1302 RTC.
- * Dependencies: WiFi, ArduinoMqttClient, DHT, Adafruit_GFX, Adafruit_PCD8544, FreeRTOS.
+ * Dependencies: WiFi, ArduinoMqttClient, cJSON, DHT, Adafruit_GFX, Adafruit_PCD8544, FreeRTOS.
  */
 
 /** ---------------------- Includes ---------------------- */
@@ -45,7 +45,7 @@
 
 /** WiFi & MQTT setup helper libraries */
 #include <WiFiManager.h> /**< https://github.com/tzapu/WiFiManager */
-#include <ArduinoJson.h>
+#include <cJSON.h>
 
 /** Display libraries based on configuration */
 #if SCREEN_SELECTION == SCREEN_SELECTION_LCD
@@ -255,7 +255,7 @@ void saveDeviceModeConfig() {
  * @brief Loads WiFi and MQTT configuration from SPIFFS.
  *
  * First, assigns default values from defined macros. Then, if a valid "/config.json"
- * is found, updates the configuration from the JSON document.
+ * is found, updates the configuration from the JSON object.
  *
  * @return true if the configuration file was parsed successfully, false otherwise.
  */
@@ -275,24 +275,43 @@ bool loadWiFiMQTTConfig() {
 
   File configFile = SPIFFS.open("/config.json", "r");
   if (configFile) {
-    StaticJsonDocument<512> doc;
-    DeserializationError error = deserializeJson(doc, configFile);
+    String configJson = configFile.readString();
     configFile.close();
-    if (!error) {
-      WifiSSID = doc["wifiSSID"].as<String>();
-      WifiPass = doc["wifiPass"].as<String>();
-      MqttServer = doc["mqttServer"].as<String>();
-      MqttClientID = doc["mqttClientID"].as<String>();
-      MqttUser = doc["mqttUser"].as<String>();
-      MqttPass = doc["mqttPass"].as<String>();
-      PublishTopic = doc["publishTopic"].as<String>();
-      SubscribeTopic = doc["subscribeTopic"].as<String>();
-      if (doc.containsKey("mqttPort")) {
-        MqttPort = doc["mqttPort"].as<int>();
+    cJSON *doc = cJSON_Parse(configJson.c_str());
+    if (doc != NULL && cJSON_IsObject(doc)) {
+      const cJSON *wifiSSID = cJSON_GetObjectItemCaseSensitive(doc, "wifiSSID");
+      const cJSON *wifiPass = cJSON_GetObjectItemCaseSensitive(doc, "wifiPass");
+      const cJSON *mqttServer = cJSON_GetObjectItemCaseSensitive(doc, "mqttServer");
+      const cJSON *mqttPort = cJSON_GetObjectItemCaseSensitive(doc, "mqttPort");
+      const cJSON *mqttClientID = cJSON_GetObjectItemCaseSensitive(doc, "mqttClientID");
+      const cJSON *mqttUser = cJSON_GetObjectItemCaseSensitive(doc, "mqttUser");
+      const cJSON *mqttPass = cJSON_GetObjectItemCaseSensitive(doc, "mqttPass");
+      const cJSON *publishTopic = cJSON_GetObjectItemCaseSensitive(doc, "publishTopic");
+      const cJSON *subscribeTopic = cJSON_GetObjectItemCaseSensitive(doc, "subscribeTopic");
+
+      bool validConfig = cJSON_IsString(wifiSSID) && cJSON_IsString(wifiPass) &&
+                         cJSON_IsString(mqttServer) && cJSON_IsString(mqttClientID) &&
+                         cJSON_IsString(mqttUser) && cJSON_IsString(mqttPass) &&
+                         cJSON_IsString(publishTopic) && cJSON_IsString(subscribeTopic) &&
+                         (mqttPort == NULL || cJSON_IsNumber(mqttPort));
+      if (validConfig) {
+        WifiSSID = wifiSSID->valuestring;
+        WifiPass = wifiPass->valuestring;
+        MqttServer = mqttServer->valuestring;
+        MqttClientID = mqttClientID->valuestring;
+        MqttUser = mqttUser->valuestring;
+        MqttPass = mqttPass->valuestring;
+        PublishTopic = publishTopic->valuestring;
+        SubscribeTopic = subscribeTopic->valuestring;
+        if (mqttPort != NULL) MqttPort = mqttPort->valueint;
+        cJSON_Delete(doc);
+        Serial.println(F("Loaded MQTT configuration from SPIFFS"));
+        return true;
       }
-      Serial.println(F("Loaded MQTT configuration from SPIFFS"));
-      return true;
+      cJSON_Delete(doc);
+      Serial.println(F("config.json is missing required configuration fields"));
     } else {
+      if (doc != NULL) cJSON_Delete(doc);
       Serial.println(F("Failed to parse config.json"));
     }
   } else {
@@ -307,25 +326,42 @@ bool loadWiFiMQTTConfig() {
  * Writes configuration parameters to "/config.json" in JSON format.
  */
 void saveWiFiMQTTConfig() {
-  StaticJsonDocument<512> doc;
-  doc["wifiSSID"] = WifiSSID;
-  doc["wifiPass"] = WifiPass;
-  doc["mqttServer"] = MqttServer;
-  doc["mqttPort"] = MqttPort;
-  doc["mqttClientID"] = MqttClientID;
-  doc["mqttUser"] = MqttUser;
-  doc["mqttPass"] = MqttPass;
-  doc["publishTopic"] = PublishTopic;
-  doc["subscribeTopic"] = SubscribeTopic;
+  cJSON *doc = cJSON_CreateObject();
+  if (doc == NULL) {
+    Serial.println(F("Failed to create MQTT configuration JSON"));
+    return;
+  }
+
+  bool jsonCreated = cJSON_AddStringToObject(doc, "wifiSSID", WifiSSID.c_str()) != NULL &&
+                     cJSON_AddStringToObject(doc, "wifiPass", WifiPass.c_str()) != NULL &&
+                     cJSON_AddStringToObject(doc, "mqttServer", MqttServer.c_str()) != NULL &&
+                     cJSON_AddNumberToObject(doc, "mqttPort", MqttPort) != NULL &&
+                     cJSON_AddStringToObject(doc, "mqttClientID", MqttClientID.c_str()) != NULL &&
+                     cJSON_AddStringToObject(doc, "mqttUser", MqttUser.c_str()) != NULL &&
+                     cJSON_AddStringToObject(doc, "mqttPass", MqttPass.c_str()) != NULL &&
+                     cJSON_AddStringToObject(doc, "publishTopic", PublishTopic.c_str()) != NULL &&
+                     cJSON_AddStringToObject(doc, "subscribeTopic", SubscribeTopic.c_str()) != NULL;
+  if (!jsonCreated) {
+    cJSON_Delete(doc);
+    Serial.println(F("Failed to serialize MQTT configuration fields"));
+    return;
+  }
+  char *configJson = cJSON_PrintUnformatted(doc);
+  cJSON_Delete(doc);
+  if (configJson == NULL) {
+    Serial.println(F("Failed to serialize MQTT configuration JSON"));
+    return;
+  }
 
   File configFile = SPIFFS.open("/config.json", "w");
   if (configFile) {
-    serializeJson(doc, configFile);
+    configFile.print(configJson);
     configFile.close();
     Serial.println(F("Saved MQTT configuration to SPIFFS"));
   } else {
     Serial.println(F("Failed to open config file for writing"));
   }
+  cJSON_free(configJson);
 }
 
 /**

@@ -46,7 +46,7 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
 - Adafruit PCD8544 and Adafruit GFX
 - FreeRTOS
 - WiFiManager (for runtime configuration)
-- ArduinoJson (for JSON-based configuration file management)
+- cJSON (bundled with the Espressif ESP32 Arduino core)
 
 ## Software Configuration
 
@@ -77,7 +77,6 @@ The PCD8544 display keeps the previous GMT+3 display adjustment in `DISPLAY_TIME
    - ArduinoMqttClient
    - DHT Sensor Library
    - WiFiManager
-   - ArduinoJson
 
 2. **Configure the Code**  
    Configure WiFi and MQTT settings through the WiFiManager portal as described above. Change hardware pin assignments in the sketch only when your wiring differs from the documented defaults.
