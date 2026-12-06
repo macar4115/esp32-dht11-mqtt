@@ -341,6 +341,10 @@ bool loadWiFiMQTTConfig() {
   return false;
 }
 
+bool wifiCredentialsConfigured() {
+  return WifiSSID.length() > 0 && WifiSSID != "your_wifi_ssid";
+}
+
 /**
  * @brief Saves the current WiFi and MQTT configuration to SPIFFS.
  *
@@ -455,6 +459,7 @@ bool webAdminPasswordConfigured() {
 
 bool requireWebAuthentication() {
   if (!webAdminPasswordConfigured()) {
+    if (configPortalActive) return true;
     webServer.send(503, "text/plain", "Set WEB_ADMIN_PASSWORD in the ignored local myconfig.h file, then recompile and upload.");
     return false;
   }
@@ -657,11 +662,6 @@ void configureDeviceWebRoutes() {
  * settings are saved or a firmware image is installed.
  */
 void beginWiFiMQTTConfig() {
-  if (!webAdminPasswordConfigured()) {
-    Serial.println(F("Set WEB_ADMIN_PASSWORD in ignored myconfig.h before using the web portal."));
-    while (true) vTaskDelay(pdMS_TO_TICKS(1000));
-  }
-
   String chipId = getChipIdHex();
   String apSSID = "ESP_" + chipId;
   String apPassword = chipId;
@@ -1110,6 +1110,12 @@ void setup() {
 #ifdef USE_DEFAULT_CONFIG
   if (!loaded) saveWiFiMQTTConfig();
 #endif /**< USE_DEFAULT_CONFIG */
+
+  if (!wifiCredentialsConfigured()) {
+    Serial.println(F("No WiFi credentials configured; starting setup access point."));
+    deviceMode = CONFIG_MODE;
+    saveDeviceModeConfig();
+  }
 
   if (deviceMode == CONFIG_MODE) {
     beginWiFiMQTTConfig();
