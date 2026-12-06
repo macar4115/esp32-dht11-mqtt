@@ -21,7 +21,7 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
   Manages simultaneous tasks for WiFi handling, MQTT communication and publishing, sensor reading, and display updates.
 
 - **Runtime Configuration and OTA**  
-  A protected device web dashboard provides WiFi/MQTT settings and firmware upload. Settings are stored in SPIFFS for later boots.
+  A protected device web dashboard provides live sensor values, the NTP-synchronized UTC+3 device time, WiFi/MQTT status, settings, and firmware upload. Settings are stored in SPIFFS for later boots.
 
 ## Hardware Requirements
 

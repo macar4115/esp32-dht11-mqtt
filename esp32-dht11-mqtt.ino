@@ -404,9 +404,9 @@ const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 <div class="notice">Changes are saved to the device. The ESP32 will restart after saving settings or completing an update.</div>
 <div class="layout"><nav><button class="tab active" data-panel="live">Live monitor</button><button class="tab" data-panel="settings">Network &amp; MQTT</button><button class="tab" data-panel="ota">Firmware update</button></nav><main>
 <section id="live" class="panel active"><div class="card"><h2>Live device status</h2><p class="muted">Measurements refresh automatically every 2 seconds.</p><div class="grid">
-<div><label>Temperature</label><div id="temperature">--</div></div><div><label>Humidity</label><div id="humidity">--</div></div><div><label>Heat index</label><div id="heatIndex">--</div></div><div><label>Wi-Fi</label><div id="wifiStatus">Checking…</div></div><div><label>MQTT</label><div id="mqttStatus">Checking…</div></div><div><label>Last sample</label><div id="sampleAge">Waiting for sensor…</div></div>
+<div><label>Temperature</label><div id="temperature">--</div></div><div><label>Humidity</label><div id="humidity">--</div></div><div><label>Heat index</label><div id="heatIndex">--</div></div><div><label>Device time (UTC+3)</label><div id="deviceTime">Waiting for NTP…</div></div><div><label>Wi-Fi</label><div id="wifiStatus">Checking…</div></div><div><label>MQTT</label><div id="mqttStatus">Checking…</div></div><div><label>Last sample</label><div id="sampleAge">Waiting for sensor…</div></div>
 </div></div></section>
-<section id="settings" class="panel active"><div class="card"><h2>Network and MQTT settings</h2><p class="muted">Enter the Wi-Fi and broker settings for this device.</p>
+<section id="settings" class="panel"><div class="card"><h2>Network and MQTT settings</h2><p class="muted">Enter the Wi-Fi and broker settings for this device.</p>
 <form action="/save" method="post"><div class="grid">
 <div><label for="ssid">Wi-Fi network name (SSID)</label><input id="ssid" name="ssid" required></div>
 <div><label for="wifiPass">Wi-Fi password</label><input id="wifiPass" name="wifiPass" type="password"></div>
@@ -421,7 +421,11 @@ const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 <section id="ota" class="panel"><div class="card"><h2>Firmware update</h2><p class="muted">Select a .bin firmware image compiled for this ESP32.</p>
 <form action="/update" method="post" enctype="multipart/form-data"><div class="filebox"><label for="firmware">Firmware file</label><input id="firmware" name="firmware" type="file" accept=".bin,application/octet-stream" required></div><button class="btn" type="submit">Upload and install</button></form>
 <p class="muted" style="margin:16px 0 0">Do not power off the device during an update. The device restarts when the upload succeeds.</p></div></section>
-</main></div></div><script>document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===b.dataset.panel))}));</script></body></html>
+</main></div></div><script>
+document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===b.dataset.panel))}));
+async function refreshLiveStatus(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw new Error('status');const s=await r.json();document.getElementById('temperature').textContent=s.valid?s.temperature.toFixed(1)+' °C':'No valid sample';document.getElementById('humidity').textContent=s.valid?s.humidity.toFixed(1)+' %':'No valid sample';document.getElementById('heatIndex').textContent=s.valid?s.heatIndex.toFixed(1)+' °C':'No valid sample';document.getElementById('deviceTime').textContent=s.timeSynced?s.deviceTime:'Waiting for NTP…';document.getElementById('wifiStatus').textContent=s.wifiConnected?'Connected':'Disconnected';document.getElementById('mqttStatus').textContent=s.mqttConnected?'Connected':'Disconnected';document.getElementById('sampleAge').textContent=s.valid?s.sampleAgeSeconds+' sec ago':'Waiting for sensor…'}catch(e){document.getElementById('wifiStatus').textContent='Status unavailable'}}
+refreshLiveStatus();setInterval(refreshLiveStatus,2000);
+</script></body></html>
 )rawliteral";
 
 bool webAdminPasswordConfigured() {
@@ -446,6 +450,45 @@ void handleDeviceWebRoot() {
   String page = FPSTR(DEVICE_WEB_PAGE);
   page.replace("{{FIRMWARE_VERSION}}", FIRMWARE_VERSION);
   webServer.send(200, "text/html", page);
+}
+
+void handleLiveStatus() {
+  if (!requireWebAuthentication()) return;
+
+  SensorData sample;
+  bool sampleAvailable;
+  uint32_t sampleAgeSeconds = 0;
+  portENTER_CRITICAL(&sensorDataMux);
+  sample = latestSensorData;
+  sampleAvailable = hasLatestSensorData;
+  if (sampleAvailable) sampleAgeSeconds = (millis() - latestSensorSampleAtMs) / 1000;
+  portEXIT_CRITICAL(&sensorDataMux);
+
+  char deviceTime[24] = "Not synchronized";
+  time_t currentTime = time(nullptr);
+  bool timeSynchronized = currentTime > 1700000000;
+  if (timeSynchronized) {
+    time_t displayTime = currentTime + DISPLAY_TIME_OFFSET_SECONDS;
+    struct tm timeInfo;
+    if (localtime_r(&displayTime, &timeInfo) != nullptr) {
+      snprintf(deviceTime, sizeof(deviceTime), "%04d-%02d-%02d %02d:%02d:%02d",
+               timeInfo.tm_year + 1900, timeInfo.tm_mon + 1, timeInfo.tm_mday,
+               timeInfo.tm_hour, timeInfo.tm_min, timeInfo.tm_sec);
+    } else {
+      timeSynchronized = false;
+    }
+  }
+
+  char json[300];
+  snprintf(json, sizeof(json),
+           "{\"valid\":%s,\"temperature\":%.1f,\"humidity\":%.1f,\"heatIndex\":%.1f,\"sampleAgeSeconds\":%lu,\"timeSynced\":%s,\"deviceTime\":\"%s\",\"wifiConnected\":%s,\"mqttConnected\":%s}",
+           sampleAvailable ? "true" : "false", sample.temperature, sample.humidity,
+           sample.heatIndex, (unsigned long)sampleAgeSeconds,
+           timeSynchronized ? "true" : "false", deviceTime,
+           WiFi.status() == WL_CONNECTED ? "true" : "false",
+           client.connected() ? "true" : "false");
+  webServer.sendHeader("Cache-Control", "no-store");
+  webServer.send(200, "application/json", json);
 }
 
 void handleSaveWebConfig() {
@@ -514,6 +557,7 @@ void handleFirmwareUpdateResult() {
 
 void configureDeviceWebRoutes() {
   webServer.on("/", HTTP_GET, handleDeviceWebRoot);
+  webServer.on("/api/status", HTTP_GET, handleLiveStatus);
   webServer.on("/save", HTTP_POST, handleSaveWebConfig);
   webServer.on("/update", HTTP_POST, handleFirmwareUpdateResult, handleFirmwareUpload);
   webServer.onNotFound(handleDeviceWebRoot);
@@ -798,6 +842,12 @@ void sensorTask(void *pvParameters) {
       sensorData.heatIndex = dht.computeHeatIndex(sensorData.temperature, sensorData.humidity, false);
 
       if (isfinite(sensorData.heatIndex)) {
+        portENTER_CRITICAL(&sensorDataMux);
+        latestSensorData = sensorData;
+        latestSensorSampleAtMs = millis();
+        hasLatestSensorData = true;
+        portEXIT_CRITICAL(&sensorDataMux);
+
         if (xQueueSend(sensorQueue, &sensorData, portMAX_DELAY) == pdTRUE) {
           Serial.println(F("Sensor data sent to sensorQueue"));
         } else {
