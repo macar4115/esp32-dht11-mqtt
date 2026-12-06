@@ -9,7 +9,7 @@
  * and displays sensor readings on a selected display.
  *
  * Hardware: ESP32, DHT11, Nokia 5110 LCD/PCD8544, optional DS1302 RTC.
- * Dependencies: WiFi, PubSubClient, DHT, Adafruit_GFX, Adafruit_PCD8544, ESP32Time, FreeRTOS.
+ * Dependencies: WiFi, ArduinoMqttClient, DHT, Adafruit_GFX, Adafruit_PCD8544, FreeRTOS.
  */
 
 /** ---------------------- Includes ---------------------- */
@@ -26,11 +26,11 @@
 
 /** Network libraries */
 #include <WiFiUdp.h>
-#include <PubSubClient.h>
+#include <ArduinoMqttClient.h>
 
 /** Sensor and time libraries */
 #include "DHT.h"
-#include <ESP32Time.h>
+#include <time.h>
 
 /** File system and string support */
 #include "SPIFFS.h"
@@ -84,6 +84,7 @@
 #define NTP_SERVER "pool.ntp.org"
 #define UTC_OFFSET 0 /**< UTC offset; adjust if needed */
 #define UTC_OFFSET_DST 0 /**< DST offset; 0 if not applicable */
+#define DISPLAY_TIME_OFFSET_SECONDS (3 * 3600) /**< Extra display offset retained from the previous time wrapper */
 
 /** Interval for reading sensor data (20 seconds) */
 #define POST_INTERVAL 20000
@@ -162,11 +163,9 @@ DHT dht(DHTPIN, DHTTYPE); /**< DHT sensor */
 /** WiFi & MQTT instances */
 WiFiManager wifiMqttManager; /**< WiFi & MQTT configuration manager */
 WiFiClient espClient; /**< WiFi client instance */
-PubSubClient client(espClient); /**< MQTT client using the WiFi client */
+MqttClient client(espClient); /**< MQTT client using the WiFi client */
 
 /** RTC instance */
-ESP32Time rtc(3 * 3600); /**< RTC object with GMT+3 offset */
-
 /** ---------------------- Struct Definitions ---------------------- */
 /**
  * @brief Structure for holding sensor readings.
@@ -403,16 +402,15 @@ void beginWiFiMQTTConfig() {
 }
 
 /**
- * @brief Initializes NTP time synchronization and updates the RTC.
+ * @brief Initializes NTP time synchronization.
  *
- * Configures NTP with the provided UTC offsets and sets the local RTC.
+ * Configures NTP with the provided UTC offsets. ESP32 system time is updated by SNTP.
  */
 void initializeNTP() {
   if ((xEventGroupGetBits(displayEventGroup) & TIME_READY_BIT) == 0) {
     configTime(UTC_OFFSET, UTC_OFFSET_DST, NTP_SERVER);
     struct tm timeinfo;
     if (getLocalTime(&timeinfo)) {
-      rtc.setTimeStruct(timeinfo); /**< Update RTC with local time */
       xEventGroupSetBits(displayEventGroup, TIME_READY_BIT | DISPLAY_UPDATE_BIT);
       Serial.println(F("NTP time initialized."));
     } else {
@@ -454,12 +452,15 @@ void connectToWiFi() {
  */
 void connectToMQTT() {
   Serial.print(F("Connecting to MQTT..."));
-  if (client.connect(MqttClientID.c_str(), MqttUser.c_str(), MqttPass.c_str())) {
+  if (client.connect(MqttServer.c_str(), MqttPort)) {
     Serial.println(F("Connected!"));
     xEventGroupSetBits(displayEventGroup, DISPLAY_UPDATE_BIT); /**< Refresh connection status */
-    client.subscribe(SubscribeTopic.c_str()); /**< Subscribe to incoming messages */
+    if (SubscribeTopic.length() > 0 && client.subscribe(SubscribeTopic.c_str())) {
+      Serial.println(F("Subscribed to MQTT control topic."));
+    }
   } else {
-    Serial.println(F("MQTT connection failed, retrying..."));
+    Serial.print(F("MQTT connection failed, error code: "));
+    Serial.println(client.connectError());
   }
 }
 
@@ -468,15 +469,18 @@ void connectToMQTT() {
  *
  * Constructs the message from payload and toggles the onboard LED based on the received value.
  *
- * @param topic Topic on which the message was received.
- * @param payload Message payload.
- * @param length Length of the payload.
+ * @param messageSize Length of the incoming MQTT message.
  */
-void mqttCallback(char *topic, byte *payload, unsigned int length) {
+void mqttCallback(int messageSize) {
+  String topic = client.messageTopic();
 /** Copy payload into a local buffer to avoid heap allocations */
   char msgbuf[128];
-  size_t copyLen = (length < sizeof(msgbuf) - 1) ? length : (sizeof(msgbuf) - 1);
-  if (copyLen > 0) memcpy(msgbuf, payload, copyLen);
+  size_t copyLen = 0;
+  while (client.available()) {
+    int value = client.read();
+    if (value < 0) break;
+    if (copyLen < sizeof(msgbuf) - 1) msgbuf[copyLen++] = static_cast<char>(value);
+  }
   msgbuf[copyLen] = '\0';
 
   Serial.print(F("Message received ["));
@@ -484,7 +488,7 @@ void mqttCallback(char *topic, byte *payload, unsigned int length) {
   Serial.print(F("]: "));
   Serial.println(msgbuf);
 
-  if (SubscribeTopic.length() > 0 && strcmp(topic, SubscribeTopic.c_str()) == 0) {
+  if (messageSize >= 0 && SubscribeTopic.length() > 0 && topic == SubscribeTopic) {
     digitalWrite(LED_BUILTIN, (strcmp(msgbuf, "1") == 0) ? LOW : HIGH);
   }
 }
@@ -559,6 +563,9 @@ void mqttTask(void *pvParameters) {
     if (WiFi.status() != WL_CONNECTED) {
       mqttFailCount = 0;
       wasConnected = false;
+      SensorData discardedData;
+      while (xQueueReceive(sensorQueue, &discardedData, 0) == pdTRUE) {
+      }
       vTaskDelay(pdMS_TO_TICKS(1000));
       continue;
     }
@@ -585,7 +592,25 @@ void mqttTask(void *pvParameters) {
         xEventGroupSetBits(displayEventGroup, DISPLAY_UPDATE_BIT);
       }
     }
-    client.loop();
+    client.poll();
+    SensorData sensorData;
+    bool hasLatestSample = false;
+    while (xQueueReceive(sensorQueue, &sensorData, 0) == pdTRUE) {
+      hasLatestSample = true;
+    }
+    if (hasLatestSample && client.connected()) {
+      char payload[100];
+      snprintf(payload, sizeof(payload), "field1=%.2f&field2=%.2f&field3=%.2f&status=MQTTPUBLISH",
+               sensorData.humidity, sensorData.temperature, sensorData.heatIndex);
+      size_t payloadLength = strlen(payload);
+      if (client.beginMessage(PublishTopic.c_str(), payloadLength) &&
+          client.write(reinterpret_cast<const uint8_t *>(payload), payloadLength) == payloadLength &&
+          client.endMessage()) {
+        Serial.println(String(F("Published: ")) + String(payload));
+      } else {
+        Serial.println(F("Publish failed!"));
+      }
+    }
     vTaskDelay(pdMS_TO_TICKS(1000));
   }
 }
@@ -640,26 +665,6 @@ void sensorTask(void *pvParameters) {
  *
  * @param pvParameters Task parameters.
  */
-void publishTask(void *pvParameters) {
-  SensorData sensorData;
-  char payload[100];
-  while (true) {
-    if (xQueueReceive(sensorQueue, &sensorData, pdMS_TO_TICKS(200))) {
-      Serial.println(String(F("Data received from sensorQueue: Hum=")) + String(sensorData.humidity) + String(F(", Temp=")) + String(sensorData.temperature) + String(F(", HeatIndex=")) + String(sensorData.heatIndex));
-      snprintf(payload, sizeof(payload), "field1=%.2f&field2=%.2f&field3=%.2f&status=MQTTPUBLISH",
-               sensorData.humidity, sensorData.temperature, sensorData.heatIndex);
-      if (client.connected()) {
-        if (client.publish(PublishTopic.c_str(), payload)) {
-          Serial.println(String(F("Published: ")) + String(payload));
-        } else {
-          Serial.println(F("Publish failed!"));
-        }
-      }
-    }
-    vTaskDelay(pdMS_TO_TICKS(500));
-  }
-}
-
 /**
  * @brief Task to update the display.
  *
@@ -683,10 +688,14 @@ void displayTask(void *pvParameters) {
       display.setTextSize(1);
       display.setTextColor(BLACK);
       if ((xEventGroupGetBits(displayEventGroup) & TIME_READY_BIT) != 0) {
-        snprintf(formattedDate, sizeof(formattedDate), "%02d-%02d-%04d", rtc.getDay(), rtc.getMonth() + 1, rtc.getYear());
-        snprintf(formattedTime, sizeof(formattedTime), "%02d:%02d:%02d", rtc.getHour(true), rtc.getMinute(), rtc.getSecond());
-        display.println(formattedDate);
-        display.println(formattedTime);
+        time_t displayTime = time(nullptr) + DISPLAY_TIME_OFFSET_SECONDS;
+        struct tm displayTimeInfo;
+        if (localtime_r(&displayTime, &displayTimeInfo) != nullptr) {
+          snprintf(formattedDate, sizeof(formattedDate), "%02d-%02d-%04d", displayTimeInfo.tm_mday, displayTimeInfo.tm_mon + 1, displayTimeInfo.tm_year + 1900);
+          snprintf(formattedTime, sizeof(formattedTime), "%02d:%02d:%02d", displayTimeInfo.tm_hour, displayTimeInfo.tm_min, displayTimeInfo.tm_sec);
+          display.println(formattedDate);
+          display.println(formattedTime);
+        }
       }
 /** Clear sensor information region */
       display.fillRect(0, 16, 84, 32, WHITE);
@@ -797,8 +806,9 @@ void setup() {
 
 
   WiFi.mode(WIFI_STA);
-  client.setServer(MqttServer.c_str(), MqttPort);
-  client.setCallback(mqttCallback);
+  client.setId(MqttClientID);
+  client.setUsernamePassword(MqttUser, MqttPass);
+  client.onMessage(mqttCallback);
   dht.begin();
 
   sensorQueue = xQueueCreate(5, sizeof(SensorData));
@@ -815,7 +825,6 @@ void setup() {
   xTaskCreatePinnedToCore(wifiTask, "WiFiTask", 2048, NULL, 1, NULL, 0);
   xTaskCreatePinnedToCore(mqttTask, "MQTTTask", 3072, NULL, 1, NULL, 0);
   xTaskCreatePinnedToCore(sensorTask, "SensorTask", 2048, NULL, 1, NULL, 1);
-  xTaskCreatePinnedToCore(publishTask, "PublishTask", 3072, NULL, 1, NULL, 1);
   xTaskCreatePinnedToCore(displayTask, "DisplayTask", 2048, NULL, 1, NULL, 1);
 }
 

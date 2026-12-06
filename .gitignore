@@ -17,3 +17,9 @@ core.*
 .vscode/
 .idea/
 build/
+
+# Local configuration and credentials
+myconfig.h
+config.local.h
+secrets.h
+*.secrets.json

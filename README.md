@@ -18,7 +18,7 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
   - **16x2 LCD (LiquidCrystal):** An alternative for alphanumeric output with appropriate wiring adjustments.
 
 - **FreeRTOS-Driven Tasks**  
-  Manages simultaneous tasks: WiFi handling, MQTT communication, sensor reading, data publishing, and display updates.
+  Manages simultaneous tasks for WiFi handling, MQTT communication and publishing, sensor reading, and display updates.
 
 - **Runtime Configuration**  
   A user-friendly configuration mode (CONFIG_MODE) launches a WiFiManager portal for updating WiFi and MQTT settings. New settings are stored in SPIFFS for use on subsequent boots.
@@ -41,11 +41,10 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
 ## Dependencies
 
 - ESP32/ESP8266 WiFi Library
-- PubSubClient (MQTT)
+- [ArduinoMqttClient](https://github.com/arduino-libraries/ArduinoMqttClient) (MQTT)
 - DHT Sensor Library
 - Adafruit PCD8544 and Adafruit GFX
 - FreeRTOS
-- ESP32Time (for RTC functionality)
 - WiFiManager (for runtime configuration)
 - ArduinoJson (for JSON-based configuration file management)
 
@@ -60,7 +59,7 @@ The repository includes an ignored local file, `myconfig.h`, with placeholders. 
 SPIFFS stores `config.json` as ordinary device data, not encrypted secrets storage. Use a trusted network and restrict physical access to the device. Never print passwords or commit exported configuration files.
 ### NTP and Time Settings
 
-Configure the NTP server and time offsets for RTC synchronization:
+Configure the NTP server and time offsets used for system time:
 
 ```cpp
 #define NTP_SERVER "pool.ntp.org"  // NTP server address
@@ -68,14 +67,15 @@ Configure the NTP server and time offsets for RTC synchronization:
 #define UTC_OFFSET_DST 0           // Daylight savings offset, if applicable
 ```
 
+The PCD8544 display keeps the previous GMT+3 display adjustment in `DISPLAY_TIME_OFFSET_SECONDS`. Change it if the displayed time should use another additional offset.
+
 ## Setup Instructions
 
 1. **Install Dependencies**  
    Using the Arduino IDE or PlatformIO, install the following libraries:
    - Adafruit PCD8544 and Adafruit GFX
-   - PubSubClient
+   - ArduinoMqttClient
    - DHT Sensor Library
-   - ESP32Time
    - WiFiManager
    - ArduinoJson
 
@@ -97,13 +97,10 @@ Configure the NTP server and time offsets for RTC synchronization:
   Manages the WiFi connection, monitors status, and initiates NTP synchronization.
 
 - **MQTT Task:**  
-  Maintains the MQTT connection, publishes sensor data, and processes incoming messages.
+  Maintains the MQTT connection, polls for incoming messages, and publishes the newest queued sensor sample.
 
 - **Sensor Task:**  
   Reads and validates data from the DHT11 sensor.
-
-- **Publish Task:**  
-  Formats and publishes sensor readings over MQTT.
 
 - **Display Task:**  
   Updates the selected display with sensor values, connection statuses, and the current time.
