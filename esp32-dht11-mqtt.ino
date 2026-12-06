@@ -147,6 +147,7 @@ String MqttPass = "";
 String PublishTopic = "";
 String SubscribeTopic = "";
 int MqttPort = 1883; /**< MQTT broker port (default 1883) */
+volatile bool MqttEnabled = MQTT_ENABLED;
 
 /** Flags */
 EventGroupHandle_t displayEventGroup = NULL;
@@ -300,6 +301,7 @@ bool loadWiFiMQTTConfig() {
       const cJSON *wifiPass = cJSON_GetObjectItemCaseSensitive(doc, "wifiPass");
       const cJSON *mqttServer = cJSON_GetObjectItemCaseSensitive(doc, "mqttServer");
       const cJSON *mqttPort = cJSON_GetObjectItemCaseSensitive(doc, "mqttPort");
+      const cJSON *mqttEnabled = cJSON_GetObjectItemCaseSensitive(doc, "mqttEnabled");
       const cJSON *mqttClientID = cJSON_GetObjectItemCaseSensitive(doc, "mqttClientID");
       const cJSON *mqttUser = cJSON_GetObjectItemCaseSensitive(doc, "mqttUser");
       const cJSON *mqttPass = cJSON_GetObjectItemCaseSensitive(doc, "mqttPass");
@@ -310,7 +312,8 @@ bool loadWiFiMQTTConfig() {
                          cJSON_IsString(mqttServer) && cJSON_IsString(mqttClientID) &&
                          cJSON_IsString(mqttUser) && cJSON_IsString(mqttPass) &&
                          cJSON_IsString(publishTopic) && cJSON_IsString(subscribeTopic) &&
-                         (mqttPort == NULL || cJSON_IsNumber(mqttPort));
+                         (mqttPort == NULL || cJSON_IsNumber(mqttPort)) &&
+                         (mqttEnabled == NULL || cJSON_IsBool(mqttEnabled));
       if (validConfig) {
         WifiSSID = wifiSSID->valuestring;
         WifiPass = wifiPass->valuestring;
@@ -321,6 +324,7 @@ bool loadWiFiMQTTConfig() {
         PublishTopic = publishTopic->valuestring;
         SubscribeTopic = subscribeTopic->valuestring;
         if (mqttPort != NULL) MqttPort = mqttPort->valueint;
+        if (cJSON_IsBool(mqttEnabled)) MqttEnabled = cJSON_IsTrue(mqttEnabled);
         cJSON_Delete(doc);
         Serial.println(F("Loaded MQTT configuration from SPIFFS"));
         return true;
@@ -353,6 +357,7 @@ void saveWiFiMQTTConfig() {
                      cJSON_AddStringToObject(doc, "wifiPass", WifiPass.c_str()) != NULL &&
                      cJSON_AddStringToObject(doc, "mqttServer", MqttServer.c_str()) != NULL &&
                      cJSON_AddNumberToObject(doc, "mqttPort", MqttPort) != NULL &&
+                     cJSON_AddBoolToObject(doc, "mqttEnabled", MqttEnabled) != NULL &&
                      cJSON_AddStringToObject(doc, "mqttClientID", MqttClientID.c_str()) != NULL &&
                      cJSON_AddStringToObject(doc, "mqttUser", MqttUser.c_str()) != NULL &&
                      cJSON_AddStringToObject(doc, "mqttPass", MqttPass.c_str()) != NULL &&
@@ -409,16 +414,17 @@ const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 </div></div></section>
 <section id="settings" class="panel"><div class="card"><h2>Network and MQTT settings</h2><p class="muted">Enter the Wi-Fi and broker settings for this device.</p>
 <form action="/save" method="post"><div class="grid">
+<div style="grid-column:1/-1"><label style="display:flex;align-items:center;gap:9px"><input id="mqttEnabled" name="mqttEnabled" type="checkbox" value="true" style="width:auto;height:auto" {{MQTT_ENABLED_CHECKED}}>Enable MQTT connection</label><p class="muted" style="margin:4px 0 0">Turn this off to test Wi-Fi, sensor readings, display, and web monitoring without an MQTT broker.</p></div>
 <div><label for="wifiNetworks">Nearby Wi-Fi networks</label><div class="scan-row"><select id="wifiNetworks"><option value="">Select a network…</option></select><button class="btn" id="scanWifi" type="button">Scan</button></div><p class="muted" id="scanMessage" style="margin:5px 0 0">Choose a network or enter its name below.</p></div>
-<div><label for="ssid">Wi-Fi network name (SSID)</label><input id="ssid" name="ssid" required></div>
-<div><label for="wifiPass">Wi-Fi password</label><input id="wifiPass" name="wifiPass" type="password"></div>
-<div><label for="mqttServer">MQTT server</label><input id="mqttServer" name="mqttServer" required></div>
-<div><label for="mqttPort">MQTT port</label><input id="mqttPort" name="mqttPort" type="number" min="1" max="65535" value="1883" required></div>
-<div><label for="mqttClientID">Client ID</label><input id="mqttClientID" name="mqttClientID" required></div>
-<div><label for="mqttUser">MQTT username</label><input id="mqttUser" name="mqttUser"></div>
-<div><label for="mqttPass">MQTT password</label><input id="mqttPass" name="mqttPass" type="password"></div>
-<div><label for="publishTopic">Publish topic</label><input id="publishTopic" name="publishTopic" required></div>
-<div><label for="subscribeTopic">Subscribe topic</label><input id="subscribeTopic" name="subscribeTopic" required></div>
+<div><label for="ssid">Wi-Fi network name (SSID)</label><input id="ssid" name="ssid" value="{{WIFI_SSID}}" required></div>
+<div><label for="wifiPass">Wi-Fi password</label><input id="wifiPass" name="wifiPass" type="password" value="{{WIFI_PASSWORD}}"></div>
+<div><label for="mqttServer">MQTT server</label><input id="mqttServer" name="mqttServer" value="{{MQTT_SERVER}}" required></div>
+<div><label for="mqttPort">MQTT port</label><input id="mqttPort" name="mqttPort" type="number" min="1" max="65535" value="{{MQTT_PORT}}" required></div>
+<div><label for="mqttClientID">Client ID</label><input id="mqttClientID" name="mqttClientID" value="{{MQTT_CLIENT_ID}}" required></div>
+<div><label for="mqttUser">MQTT username</label><input id="mqttUser" name="mqttUser" value="{{MQTT_USER}}"></div>
+<div><label for="mqttPass">MQTT password</label><input id="mqttPass" name="mqttPass" type="password" value="{{MQTT_PASSWORD}}"></div>
+<div><label for="publishTopic">Publish topic</label><input id="publishTopic" name="publishTopic" value="{{PUBLISH_TOPIC}}" required></div>
+<div><label for="subscribeTopic">Subscribe topic</label><input id="subscribeTopic" name="subscribeTopic" value="{{SUBSCRIBE_TOPIC}}" required></div>
 </div><button class="btn" type="submit">Save settings</button></form></div></section>
 <section id="ota" class="panel"><div class="card"><h2>Firmware update</h2><p class="muted">Select a .bin firmware image compiled for this ESP32.</p>
 <form action="/update" method="post" enctype="multipart/form-data"><div class="filebox"><label for="firmware">Firmware file</label><input id="firmware" name="firmware" type="file" accept=".bin,application/octet-stream" required></div><button class="btn" type="submit">Upload and install</button></form>
@@ -427,10 +433,20 @@ const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===b.dataset.panel))}));
 document.getElementById('wifiNetworks').addEventListener('change',e=>{if(e.target.value)document.getElementById('ssid').value=e.target.value});
 document.getElementById('scanWifi').addEventListener('click',async()=>{const b=document.getElementById('scanWifi'),s=document.getElementById('wifiNetworks'),m=document.getElementById('scanMessage');b.disabled=true;b.textContent='Scanning…';m.textContent='Searching for nearby networks…';try{const r=await fetch('/api/wifi-scan',{cache:'no-store'});if(!r.ok)throw new Error('scan');const d=await r.json();s.replaceChildren(new Option('Select a network…',''));d.networks.forEach(n=>s.add(new Option(`${n.ssid} (${n.rssi} dBm)${n.secure?' · secured':''}`,n.ssid)));m.textContent=d.networks.length?`${d.networks.length} network(s) found. Select one, then enter its password.`:'No networks found. You can enter the SSID manually.'}catch(e){m.textContent='Scan failed. Check the device connection and try again.'}finally{b.disabled=false;b.textContent='Scan'}});
-async function refreshLiveStatus(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw new Error('status');const s=await r.json();document.getElementById('temperature').textContent=s.valid?s.temperature.toFixed(1)+' °C':'No valid sample';document.getElementById('humidity').textContent=s.valid?s.humidity.toFixed(1)+' %':'No valid sample';document.getElementById('heatIndex').textContent=s.valid?s.heatIndex.toFixed(1)+' °C':'No valid sample';document.getElementById('deviceTime').textContent=s.timeSynced?s.deviceTime:'Waiting for NTP…';document.getElementById('wifiStatus').textContent=s.wifiConnected?'Connected':'Disconnected';document.getElementById('mqttStatus').textContent=s.mqttConnected?'Connected':'Disconnected';document.getElementById('sampleAge').textContent=s.valid?s.sampleAgeSeconds+' sec ago':'Waiting for sensor…'}catch(e){document.getElementById('wifiStatus').textContent='Status unavailable'}}
+const mqttEnabledToggle=document.getElementById('mqttEnabled');const mqttFieldIds=['mqttServer','mqttPort','mqttClientID','mqttUser','mqttPass','publishTopic','subscribeTopic'];function updateMqttFields(){mqttFieldIds.forEach(id=>{const field=document.getElementById(id);field.disabled=!mqttEnabledToggle.checked;field.required=mqttEnabledToggle.checked})}mqttEnabledToggle.addEventListener('change',updateMqttFields);updateMqttFields();
+async function refreshLiveStatus(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw new Error('status');const s=await r.json();document.getElementById('temperature').textContent=s.valid?s.temperature.toFixed(1)+' °C':'No valid sample';document.getElementById('humidity').textContent=s.valid?s.humidity.toFixed(1)+' %':'No valid sample';document.getElementById('heatIndex').textContent=s.valid?s.heatIndex.toFixed(1)+' °C':'No valid sample';document.getElementById('deviceTime').textContent=s.timeSynced?s.deviceTime:'Waiting for NTP…';document.getElementById('wifiStatus').textContent=s.wifiConnected?'Connected':'Disconnected';document.getElementById('mqttStatus').textContent=s.mqttEnabled?(s.mqttConnected?'Connected':'Disconnected'):'Disabled';document.getElementById('sampleAge').textContent=s.valid?s.sampleAgeSeconds+' sec ago':'Waiting for sensor…'}catch(e){document.getElementById('wifiStatus').textContent='Status unavailable'}}
 refreshLiveStatus();setInterval(refreshLiveStatus,2000);
 </script></body></html>
 )rawliteral";
+
+String htmlEscapeAttribute(const String &value) {
+  String escaped = value;
+  escaped.replace("&", "&amp;");
+  escaped.replace("\"", "&quot;");
+  escaped.replace("<", "&lt;");
+  escaped.replace(">", "&gt;");
+  return escaped;
+}
 
 bool webAdminPasswordConfigured() {
   return strlen(WEB_ADMIN_PASSWORD) >= 12 &&
@@ -454,6 +470,16 @@ void handleDeviceWebRoot() {
   String page = FPSTR(DEVICE_WEB_PAGE);
   page.replace("{{FIRMWARE_VERSION}}", FIRMWARE_VERSION);
   page.replace("{{FIRMWARE_BUILD_DATE}}", FIRMWARE_BUILD_DATE);
+  page.replace("{{MQTT_ENABLED_CHECKED}}", MqttEnabled ? "checked" : "");
+  page.replace("{{WIFI_SSID}}", htmlEscapeAttribute(WifiSSID));
+  page.replace("{{WIFI_PASSWORD}}", htmlEscapeAttribute(WifiPass));
+  page.replace("{{MQTT_SERVER}}", htmlEscapeAttribute(MqttServer));
+  page.replace("{{MQTT_PORT}}", String(MqttPort));
+  page.replace("{{MQTT_CLIENT_ID}}", htmlEscapeAttribute(MqttClientID));
+  page.replace("{{MQTT_USER}}", htmlEscapeAttribute(MqttUser));
+  page.replace("{{MQTT_PASSWORD}}", htmlEscapeAttribute(MqttPass));
+  page.replace("{{PUBLISH_TOPIC}}", htmlEscapeAttribute(PublishTopic));
+  page.replace("{{SUBSCRIBE_TOPIC}}", htmlEscapeAttribute(SubscribeTopic));
   webServer.send(200, "text/html", page);
 }
 
@@ -486,11 +512,12 @@ void handleLiveStatus() {
 
   char json[300];
   snprintf(json, sizeof(json),
-           "{\"valid\":%s,\"temperature\":%.1f,\"humidity\":%.1f,\"heatIndex\":%.1f,\"sampleAgeSeconds\":%lu,\"timeSynced\":%s,\"deviceTime\":\"%s\",\"wifiConnected\":%s,\"mqttConnected\":%s}",
+           "{\"valid\":%s,\"temperature\":%.1f,\"humidity\":%.1f,\"heatIndex\":%.1f,\"sampleAgeSeconds\":%lu,\"timeSynced\":%s,\"deviceTime\":\"%s\",\"wifiConnected\":%s,\"mqttEnabled\":%s,\"mqttConnected\":%s}",
            sampleAvailable ? "true" : "false", sample.temperature, sample.humidity,
            sample.heatIndex, (unsigned long)sampleAgeSeconds,
            timeSynchronized ? "true" : "false", deviceTime,
            WiFi.status() == WL_CONNECTED ? "true" : "false",
+           MqttEnabled ? "true" : "false",
            client.connected() ? "true" : "false");
   webServer.sendHeader("Cache-Control", "no-store");
   webServer.send(200, "application/json", json);
@@ -547,29 +574,34 @@ void handleWiFiScan() {
 
 void handleSaveWebConfig() {
   if (!requireWebAuthentication()) return;
-  if (!webServer.hasArg("ssid") || !webServer.hasArg("mqttServer") ||
-      !webServer.hasArg("mqttPort") || !webServer.hasArg("mqttClientID") ||
-      !webServer.hasArg("publishTopic") || !webServer.hasArg("subscribeTopic")) {
+  bool mqttEnabled = webServer.hasArg("mqttEnabled") && webServer.arg("mqttEnabled") == "true";
+  if (!webServer.hasArg("ssid") ||
+      (mqttEnabled && (!webServer.hasArg("mqttServer") || !webServer.hasArg("mqttPort") ||
+                       !webServer.hasArg("mqttClientID") || !webServer.hasArg("publishTopic") ||
+                       !webServer.hasArg("subscribeTopic")))) {
     webServer.send(400, "text/plain", "Required configuration fields are missing.");
     return;
   }
 
-  long mqttPort = webServer.arg("mqttPort").toInt();
-  if (webServer.arg("ssid").length() == 0 || webServer.arg("mqttServer").length() == 0 ||
-      mqttPort < 1 || mqttPort > 65535) {
+  long mqttPort = mqttEnabled ? webServer.arg("mqttPort").toInt() : MqttPort;
+  if (webServer.arg("ssid").length() == 0 ||
+      (mqttEnabled && (webServer.arg("mqttServer").length() == 0 || mqttPort < 1 || mqttPort > 65535))) {
     webServer.send(400, "text/plain", "SSID, MQTT server, or MQTT port is invalid.");
     return;
   }
 
   WifiSSID = webServer.arg("ssid");
   WifiPass = webServer.arg("wifiPass");
-  MqttServer = webServer.arg("mqttServer");
-  MqttPort = static_cast<int>(mqttPort);
-  MqttClientID = webServer.arg("mqttClientID");
-  MqttUser = webServer.arg("mqttUser");
-  MqttPass = webServer.arg("mqttPass");
-  PublishTopic = webServer.arg("publishTopic");
-  SubscribeTopic = webServer.arg("subscribeTopic");
+  if (mqttEnabled) {
+    MqttServer = webServer.arg("mqttServer");
+    MqttPort = static_cast<int>(mqttPort);
+    MqttClientID = webServer.arg("mqttClientID");
+    MqttUser = webServer.arg("mqttUser");
+    MqttPass = webServer.arg("mqttPass");
+    PublishTopic = webServer.arg("publishTopic");
+    SubscribeTopic = webServer.arg("subscribeTopic");
+  }
+  MqttEnabled = mqttEnabled;
   saveWiFiMQTTConfig();
   deviceMode = NORMAL_MODE;
   saveDeviceModeConfig();
@@ -681,8 +713,9 @@ void initializeNTP() {
  * Attempts a connection using stored credentials and initializes NTP on success.
  */
 void connectToWiFi() {
-  Serial.print(F("Connecting to WiFi: "));
-  Serial.println(WifiSSID);
+  Serial.println(F("Connecting to configured WiFi network."));
+  WiFi.disconnect(false, false, 100);
+  vTaskDelay(pdMS_TO_TICKS(100));
   WiFi.begin(WifiSSID, WifiPass);
   for (int retryCount = 0; retryCount < 30; retryCount++) {
     if (WiFi.status() == WL_CONNECTED)
@@ -822,6 +855,20 @@ void mqttTask(void *pvParameters) {
   uint8_t mqttFailCount = 0;
   bool wasConnected = false;
   while (true) {
+    if (!MqttEnabled) {
+      if (client.connected()) {
+        client.stop();
+        Serial.println(F("MQTT connection disabled."));
+        xEventGroupSetBits(displayEventGroup, DISPLAY_UPDATE_BIT);
+      }
+      mqttFailCount = 0;
+      wasConnected = false;
+      SensorData discardedData;
+      while (xQueueReceive(sensorQueue, &discardedData, 0) == pdTRUE) {
+      }
+      vTaskDelay(pdMS_TO_TICKS(1000));
+      continue;
+    }
     if (WiFi.status() != WL_CONNECTED) {
       mqttFailCount = 0;
       wasConnected = false;
@@ -970,7 +1017,7 @@ void displayTask(void *pvParameters) {
       display.setCursor(0, 16);
       display.print(WiFi.status() == WL_CONNECTED ? "WiFi:OK" : "WiFi:NO");
       display.print(" ");
-      display.println(client.connected() ? "MQT:OK" : "MQT:NO");
+      display.println(!MqttEnabled ? "MQT:OFF" : (client.connected() ? "MQT:OK" : "MQT:NO"));
       if (xQueuePeek(displayQueue, &sensorData, pdMS_TO_TICKS(200)) == pdTRUE) {
         char buf[24];
         snprintf(buf, sizeof(buf), "Hum:%.1f%%", sensorData.humidity);
@@ -986,7 +1033,7 @@ void displayTask(void *pvParameters) {
       lcd.clear();
       lcd.setCursor(0, 0);
       char status[32];
-      snprintf(status, sizeof(status), "WiFi:%s MQTT:%s", WiFi.status() == WL_CONNECTED ? "OK" : "NO", client.connected() ? "OK" : "NO");
+      snprintf(status, sizeof(status), "WiFi:%s MQTT:%s", WiFi.status() == WL_CONNECTED ? "OK" : "NO", !MqttEnabled ? "OFF" : (client.connected() ? "OK" : "NO"));
       lcd.print(status);
       lcd.setCursor(0, 1);
       if (xQueuePeek(displayQueue, &sensorData, pdMS_TO_TICKS(200)) == pdTRUE) {
@@ -1059,6 +1106,11 @@ void setup() {
   showOpeningScreen(); /**< Display the opening screen */
 
   loadDeviceModeConfig();
+  bool loaded = loadWiFiMQTTConfig();
+#ifdef USE_DEFAULT_CONFIG
+  if (!loaded) saveWiFiMQTTConfig();
+#endif /**< USE_DEFAULT_CONFIG */
+
   if (deviceMode == CONFIG_MODE) {
     beginWiFiMQTTConfig();
     deviceMode = NORMAL_MODE;
@@ -1067,16 +1119,6 @@ void setup() {
   } else if (deviceMode == SLEEP_MODE) {
 /** Implement sleep mode if necessary */
   }
-  bool loaded = loadWiFiMQTTConfig();
-
-  #ifdef USE_DEFAULT_CONFIG
-/** Write default config to SPIFFS if not already present */
-  if (!loaded) {
-    saveWiFiMQTTConfig();
-  }
-  #endif /**< USE_DEFAULT_CONFIG */
-
-
   WiFi.mode(WIFI_STA);
   client.setId(MqttClientID);
   client.setUsernamePassword(MqttUser, MqttPass);
@@ -1101,7 +1143,7 @@ void setup() {
   }
 
 /** Create FreeRTOS tasks */
-  xTaskCreatePinnedToCore(wifiTask, "WiFiTask", 2048, NULL, 1, NULL, 0);
+  xTaskCreatePinnedToCore(wifiTask, "WiFiTask", 4096, NULL, 1, NULL, 0);
   xTaskCreatePinnedToCore(mqttTask, "MQTTTask", 3072, NULL, 1, NULL, 0);
   xTaskCreatePinnedToCore(sensorTask, "SensorTask", 2048, NULL, 1, NULL, 1);
   xTaskCreatePinnedToCore(displayTask, "DisplayTask", 2048, NULL, 1, NULL, 1);

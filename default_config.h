@@ -12,6 +12,9 @@
 #ifndef MQTT_SERVER
 #define MQTT_SERVER "your_mqtt_server"
 #endif
+#ifndef MQTT_ENABLED
+#define MQTT_ENABLED true
+#endif
 #ifndef MQTT_PORT
 #define MQTT_PORT 1883
 #endif
