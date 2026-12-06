@@ -9,12 +9,12 @@
  * and displays sensor readings on a selected display.
  *
  * Hardware: ESP32, DHT11, Nokia 5110 LCD/PCD8544, optional DS1302 RTC.
- * Dependencies: WiFi, ArduinoMqttClient, cJSON, DHT, Adafruit_GFX, Adafruit_PCD8544, FreeRTOS.
+ * Dependencies: ESP32 Arduino core (WiFi, FreeRTOS, SPIFFS, cJSON, WebServer, DNSServer, Update), ArduinoMqttClient, DHT Sensor Library, LiquidCrystal, Adafruit_GFX, Adafruit_PCD8544.
  */
 
 /** ---------------------- Includes ---------------------- */
 
-#define FIRMWARE_VERSION "1.2"
+#define FIRMWARE_VERSION "1.3"
 #define FIRMWARE_BUILD_DATE __DATE__
 
 /** Standard Arduino core library */
