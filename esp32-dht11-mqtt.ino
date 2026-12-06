@@ -2,7 +2,7 @@
  * @file esp32-dht11-mqtt.ino
  * @brief ESP32 application reading DHT11 data, publishing via MQTT, and displaying info.
  *
- * Version: 1.2
+ * Version: see FIRMWARE_VERSION.
  * Updated: 20/04/2025
  *
  * Reads data from a DHT sensor, publishes the data over MQTT,
@@ -13,6 +13,8 @@
  */
 
 /** ---------------------- Includes ---------------------- */
+
+#define FIRMWARE_VERSION "1.2"
 
 /** Standard Arduino core library */
 #include <Arduino.h>
@@ -184,6 +186,11 @@ struct SensorData {
   float temperature;
   float heatIndex;
 };
+
+portMUX_TYPE sensorDataMux = portMUX_INITIALIZER_UNLOCKED;
+SensorData latestSensorData = {0.0f, 0.0f, 0.0f};
+bool hasLatestSensorData = false;
+uint32_t latestSensorSampleAtMs = 0;
 
 /** ---------------------- Helper Functions ---------------------- */
 /**
@@ -393,9 +400,12 @@ const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ESP32 DHT11 | Device Dashboard</title><style>
 *{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#18212f;font:15px/1.5 system-ui, sans-serif}.wrap{max-width:900px;margin:30px auto;padding:0 16px}header,.card,nav{background:#fff;border:1px solid #e1e7ef;border-radius:14px}header{padding:18px 22px;margin-bottom:16px}h1{font-size:21px;margin:0}h2{font-size:18px;margin:0 0 5px}.muted{color:#687386;font-size:13px;margin:0 0 18px}.layout{display:grid;grid-template-columns:210px 1fr;gap:16px}nav{padding:8px;height:max-content}.tab{width:100%;text-align:left;padding:12px;border:0;border-radius:8px;background:transparent;color:#526075;font:inherit;cursor:pointer}.tab.active{background:#edf4ff;color:#1749a8;font-weight:650}.card{padding:22px;margin-bottom:15px}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}input{width:100%;height:41px;padding:0 11px;border:1px solid #d5dde8;border-radius:8px;font:inherit}.btn{margin-top:18px;padding:11px 16px;border:0;border-radius:8px;background:#2563eb;color:white;font-weight:650;cursor:pointer}.filebox{padding:22px;border:1px dashed #b9c6d6;border-radius:10px;background:#f9fbfe}.filebox input{height:auto;margin-top:12px}.notice{padding:12px 14px;border-radius:9px;background:#fff7e5;color:#76520a;font-size:13px;margin-bottom:15px}@media(max-width:650px){.layout{grid-template-columns:1fr}nav{display:flex}.tab{text-align:center}.grid{grid-template-columns:1fr}.wrap{margin:16px auto}}
-</style></head><body><div class="wrap"><header><h1>ESP32 DHT11</h1><div class="muted" style="margin:2px 0 0">Device configuration and firmware updates</div></header>
+</style></head><body><div class="wrap"><header><h1>ESP32 DHT11</h1><div class="muted" style="margin:2px 0 0">Device configuration and firmware updates</div><div class="muted" style="margin:2px 0 0">Firmware version: {{FIRMWARE_VERSION}}</div></header>
 <div class="notice">Changes are saved to the device. The ESP32 will restart after saving settings or completing an update.</div>
-<div class="layout"><nav><button class="tab active" data-panel="settings">Network &amp; MQTT</button><button class="tab" data-panel="ota">Firmware update</button></nav><main>
+<div class="layout"><nav><button class="tab active" data-panel="live">Live monitor</button><button class="tab" data-panel="settings">Network &amp; MQTT</button><button class="tab" data-panel="ota">Firmware update</button></nav><main>
+<section id="live" class="panel active"><div class="card"><h2>Live device status</h2><p class="muted">Measurements refresh automatically every 2 seconds.</p><div class="grid">
+<div><label>Temperature</label><div id="temperature">--</div></div><div><label>Humidity</label><div id="humidity">--</div></div><div><label>Heat index</label><div id="heatIndex">--</div></div><div><label>Wi-Fi</label><div id="wifiStatus">Checking…</div></div><div><label>MQTT</label><div id="mqttStatus">Checking…</div></div><div><label>Last sample</label><div id="sampleAge">Waiting for sensor…</div></div>
+</div></div></section>
 <section id="settings" class="panel active"><div class="card"><h2>Network and MQTT settings</h2><p class="muted">Enter the Wi-Fi and broker settings for this device.</p>
 <form action="/save" method="post"><div class="grid">
 <div><label for="ssid">Wi-Fi network name (SSID)</label><input id="ssid" name="ssid" required></div>
@@ -433,7 +443,9 @@ bool requireWebAuthentication() {
 
 void handleDeviceWebRoot() {
   if (!requireWebAuthentication()) return;
-  webServer.send_P(200, "text/html", DEVICE_WEB_PAGE);
+  String page = FPSTR(DEVICE_WEB_PAGE);
+  page.replace("{{FIRMWARE_VERSION}}", FIRMWARE_VERSION);
+  webServer.send(200, "text/html", page);
 }
 
 void handleSaveWebConfig() {
@@ -913,6 +925,8 @@ void showOpeningScreen() {
 void setup() {
   Serial.begin(115200);
   Serial.println(F("DHT Sensor with MQTT, Display Selection, and FreeRTOS"));
+  Serial.print(F("Firmware version: "));
+  Serial.println(FIRMWARE_VERSION);
 
 /** Initialize SPIFFS early if needed */
   if (!SPIFFS.begin(true)) {

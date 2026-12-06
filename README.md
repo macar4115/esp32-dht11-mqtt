@@ -82,7 +82,26 @@ The PCD8544 display keeps the previous GMT+3 display adjustment in `DISPLAY_TIME
    - DHT Sensor Library
 
 2. **Configure the Code**  
-   Set `WEB_ADMIN_PASSWORD` in the ignored `myconfig.h`, compile, and upload over USB the first time. Change hardware pin assignments in the sketch only when your wiring differs from the documented defaults. Select an ESP32 partition scheme with OTA slots before using firmware updates.
+   Set `WEB_ADMIN_PASSWORD` in the ignored `myconfig.h`, compile, and upload over USB the first time. Change hardware pin assignments in the sketch only when your wiring differs from the documented defaults. Choose a partition layout under **Tools > Partition Scheme** that matches the board's flash size. The `ESP32 Dev Module` menu in ESP32 core 3.3.12 includes:
+
+   | Partition scheme | OTA | Filesystem | Notes |
+   | --- | --- | --- | --- |
+   | Default 4MB with spiffs (1.2MB APP/1.5MB SPIFFS) | Yes | SPIFFS | OTA works, but the 1.2MB app slot is too small for the current build. |
+   | Default 4MB with ffat (1.2MB APP/1.5MB FATFS) | Yes | FATFS | Same app-size limit; this project uses SPIFFS. |
+   | 8M with spiffs (3MB APP/1.5MB SPIFFS) | Yes | SPIFFS | For boards with 8MB flash. |
+   | Minimal (1.3MB APP/700KB SPIFFS) | No | SPIFFS | Single app slot; not suitable for OTA. |
+   | No FS 4MB (2MB APP x2) | Yes | None | OTA available, but no filesystem for `/config.json`. |
+   | No OTA (2MB APP/2MB SPIFFS) / No OTA (1MB APP/3MB SPIFFS) | No | SPIFFS | No wireless firmware updates. |
+   | No OTA (2MB APP/2MB FATFS) / No OTA (1MB APP/3MB FATFS) | No | FATFS | No OTA; FATFS instead of SPIFFS. |
+   | Huge APP (3MB No OTA/1MB SPIFFS) | No | SPIFFS | Larger single app slot; no OTA. |
+   | Minimal SPIFFS (1.9MB APP with OTA/128KB SPIFFS) | Yes | SPIFFS | Recommended for this build on a 4MB board; includes two OTA app slots and space for `/config.json`. |
+   | 16M Flash (2MB APP/12.5MB FATFS) / (3MB APP/9.9MB FATFS) | Yes | FATFS | For boards with 16MB flash; not this project's SPIFFS layout. |
+   | RainMaker 4MB / RainMaker 8MB | Yes | None | RainMaker-specific layout; not recommended here. |
+   | RainMaker 4MB No OTA | No | None | RainMaker-specific; no OTA or filesystem. |
+   | Storage APP (2MB APP/1MB NVS/1MB SPIFFS) | No | SPIFFS | No OTA; reserves extra NVS storage. |
+   | Zigbee ZCZR 4MB / 8MB with spiffs | Yes | SPIFFS | Zigbee-specific layout; use only if the project needs Zigbee partitions. |
+
+   The default 4MB SPIFFS layout also supports OTA; its application slot is too small for this sketch's current firmware image. The current build fits the 1.9MB OTA slot. Re-upload over USB after changing the partition scheme, then use OTA for later updates.
 
 3. **Upload to the ESP32**  
    In your Arduino IDE (or PlatformIO), select the ESP32 board, compile, and upload the sketch.
