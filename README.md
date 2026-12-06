@@ -5,13 +5,13 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
 ## Features
 
 - **WiFi Connectivity & NTP Sync**  
-  Automatically connects to WiFi and synchronizes time via an NTP server. In case of repeated connection failures, the device enters a configuration mode to reset credentials.
+  Automatically connects to WiFi and synchronizes time via an NTP server. Reconnects use exponential delays capped at 60 seconds. After 3 consecutive WiFi failures or 10 consecutive MQTT failures, the device restarts into the configuration portal; successful connections reset the relevant failure counter.
 
 - **MQTT Communication**  
   Publishes sensor data (temperature, humidity, heat index) to a remote broker and subscribes to control topics for on-board devices (e.g., LED). Configuration changes are saved persistently in SPIFFS.
 
 - **DHT11 Sensor Monitoring**  
-  Reads and processes sensor data with dedicated FreeRTOS tasks for timely updates.
+  Reads and processes sensor data with dedicated FreeRTOS tasks. Queues pass independent copies to MQTT and display tasks; an event group signals display and NTP state changes. Non-finite or out-of-range DHT11 samples are discarded before reaching either consumer.
 
 - **Display Options**  
   - **PCD8544 LCD Display:** Provides an 84x48 pixel monochrome display for detailed status information.  
@@ -53,23 +53,11 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
 
 ### WiFi and MQTT Settings
 
-Edit `esp32-dht11-mqtt.ino` to configure the default WiFi and MQTT parameters. If the device fails to connect to WiFi, it will switch to CONFIG_MODE and launch a WiFiManager portal. The updated settings are stored in SPIFFS at `/config.json`.
+The sketch loads WiFi and MQTT settings from SPIFFS at `/config.json`. After 3 consecutive WiFi reconnect failures or 10 consecutive MQTT reconnect failures, the device restarts in configuration mode. Connect to the `ESP_<device-id>` setup network to enter or update settings in the WiFiManager portal. The WiFiManager portal accepts the WiFi network and MQTT server, client ID, username, password, and topics. Settings are saved on the device and loaded on later boots. Reconnect delays grow from 1 to 2, 4, 8, 16, 32, then 60 seconds and remain capped at 60 seconds. Thresholds are configurable with `WIFI_FAIL_THRESHOLD` and `MQTT_FAIL_THRESHOLD`.
 
-Example snippet:
+The repository includes an ignored local file, `myconfig.h`, with placeholders. Replace those values with your WiFi and MQTT settings; the sketch detects this file and uses its values as initial settings. Keep real credentials only in `myconfig.h`, never in tracked `default_config.h`. If `myconfig.h` is absent, use the WiFiManager portal to configure the device.
 
-```cpp
-#define WIFI_SSID "your_ssid"      // Default WiFi network name
-#define WIFI_PASS "your_password"  // Default WiFi password
-
-#define MQTT_SERVER "your_mqtt_server"  // MQTT broker address
-#define MQTT_PORT 1883                  // MQTT broker port
-#define MQTT_CLIENT_ID "your_client_id"  // Unique client identifier
-#define MQTT_USER "your_user"           // MQTT username
-#define MQTT_PASS "your_pass"           // MQTT password
-#define PUBLISH_TOPIC "your_publish_topic"     // Topic for sensor data
-#define SUBSCRIBE_TOPIC "your_subscribe_topic" // Topic for control commands
-```
-
+SPIFFS stores `config.json` as ordinary device data, not encrypted secrets storage. Use a trusted network and restrict physical access to the device. Never print passwords or commit exported configuration files.
 ### NTP and Time Settings
 
 Configure the NTP server and time offsets for RTC synchronization:
@@ -92,7 +80,7 @@ Configure the NTP server and time offsets for RTC synchronization:
    - ArduinoJson
 
 2. **Configure the Code**  
-   Modify `esp32-dht11-mqtt.ino` to update credentials, MQTT settings, and hardware pin assignments as needed. Alternatively, if the device cannot connect to WiFi, it will launch CONFIG_MODE where you can update settings via a web interface.
+   Configure WiFi and MQTT settings through the WiFiManager portal as described above. Change hardware pin assignments in the sketch only when your wiring differs from the documented defaults.
 
 3. **Upload to the ESP32**  
    In your Arduino IDE (or PlatformIO), select the ESP32 board, compile, and upload the sketch.
