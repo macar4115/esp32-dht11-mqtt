@@ -20,8 +20,8 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
 - **FreeRTOS-Driven Tasks**  
   Manages simultaneous tasks for WiFi handling, MQTT communication and publishing, sensor reading, and display updates.
 
-- **Runtime Configuration**  
-  A user-friendly configuration mode (CONFIG_MODE) launches a WiFiManager portal for updating WiFi and MQTT settings. New settings are stored in SPIFFS for use on subsequent boots.
+- **Runtime Configuration and OTA**  
+  A protected device web dashboard provides WiFi/MQTT settings and firmware upload. Settings are stored in SPIFFS for later boots.
 
 ## Hardware Requirements
 
@@ -45,16 +45,20 @@ This project implements a DHT11 sensor (for temperature and humidity), an MQTT c
 - DHT Sensor Library
 - Adafruit PCD8544 and Adafruit GFX
 - FreeRTOS
-- WiFiManager (for runtime configuration)
 - cJSON (bundled with the Espressif ESP32 Arduino core)
+- WebServer, DNSServer, and Update (bundled with the Espressif ESP32 Arduino core)
 
 ## Software Configuration
 
+### Wokwi Simulation
+
+The repository includes `diagram.json` and `libraries.txt` for a Wokwi ESP32 DevKit simulation with the current 16x2 LCD pin mapping. Wokwi provides a DHT22 simulator rather than a DHT11, so define `WOKWI_SIMULATION` in the sketch before building there; leave it undefined for the physical DHT11. To use the online editor, create a new ESP32 project at [Wokwi](https://wokwi.com/projects/new/esp32), and add `esp32-dht11-mqtt.ino`, `default_config.h`, `diagram.json`, and `libraries.txt` from this repository. The sensor and display can be exercised; live MQTT and OTA behavior depend on network access and are not fully represented by this circuit.
+
 ### WiFi and MQTT Settings
 
-The sketch loads WiFi and MQTT settings from SPIFFS at `/config.json`. After 3 consecutive WiFi reconnect failures or 10 consecutive MQTT reconnect failures, the device restarts in configuration mode. Connect to the `ESP_<device-id>` setup network to enter or update settings in the WiFiManager portal. The WiFiManager portal accepts the WiFi network and MQTT server, client ID, username, password, and topics. Settings are saved on the device and loaded on later boots. Reconnect delays grow from 1 to 2, 4, 8, 16, 32, then 60 seconds and remain capped at 60 seconds. Thresholds are configurable with `WIFI_FAIL_THRESHOLD` and `MQTT_FAIL_THRESHOLD`.
+The sketch loads WiFi and MQTT settings from SPIFFS at `/config.json`. After 3 consecutive WiFi reconnect failures or 10 consecutive MQTT reconnect failures, the device restarts into its built-in configuration and OTA portal. Connect to the `ESP_<device-id>` setup network; its password is printed to Serial Monitor. The page provides WiFi/MQTT settings and a firmware upload tab. Settings are saved on the device and loaded on later boots. After joining the configured WiFi, open the dashboard address printed to Serial Monitor for settings and OTA access. Reconnect delays grow from 1 to 2, 4, 8, 16, 32, then 60 seconds and remain capped at 60 seconds. Thresholds are configurable with `WIFI_FAIL_THRESHOLD` and `MQTT_FAIL_THRESHOLD`.
 
-The repository includes an ignored local file, `myconfig.h`, with placeholders. Replace those values with your WiFi and MQTT settings; the sketch detects this file and uses its values as initial settings. Keep real credentials only in `myconfig.h`, never in tracked `default_config.h`. If `myconfig.h` is absent, use the WiFiManager portal to configure the device.
+The repository includes an ignored local file, `myconfig.h`, with placeholders. Replace those values with your WiFi and MQTT settings and set a unique `WEB_ADMIN_PASSWORD` of at least 12 characters. The dashboard uses HTTP Basic Authentication with `WEB_ADMIN_USER` and `WEB_ADMIN_PASSWORD`; the server remains disabled until a non-placeholder password is set. The sketch detects this file and uses its values as initial settings. Keep real credentials only in `myconfig.h`, never in tracked `default_config.h`.
 
 SPIFFS stores `config.json` as ordinary device data, not encrypted secrets storage. Use a trusted network and restrict physical access to the device. Never print passwords or commit exported configuration files.
 ### NTP and Time Settings
@@ -76,10 +80,9 @@ The PCD8544 display keeps the previous GMT+3 display adjustment in `DISPLAY_TIME
    - Adafruit PCD8544 and Adafruit GFX
    - ArduinoMqttClient
    - DHT Sensor Library
-   - WiFiManager
 
 2. **Configure the Code**  
-   Configure WiFi and MQTT settings through the WiFiManager portal as described above. Change hardware pin assignments in the sketch only when your wiring differs from the documented defaults.
+   Set `WEB_ADMIN_PASSWORD` in the ignored `myconfig.h`, compile, and upload over USB the first time. Change hardware pin assignments in the sketch only when your wiring differs from the documented defaults. Select an ESP32 partition scheme with OTA slots before using firmware updates.
 
 3. **Upload to the ESP32**  
    In your Arduino IDE (or PlatformIO), select the ESP32 board, compile, and upload the sketch.
@@ -88,7 +91,7 @@ The PCD8544 display keeps the previous GMT+3 display adjustment in `DISPLAY_TIME
    Open the Serial Monitor to view connection statuses, sensor data, and debug messages.
 
 5. **Runtime Configuration**  
-   When the device boots into CONFIG_MODE (after multiple connection failures), follow the on-screen instructions on the WiFiManager portal to update WiFi and MQTT settings. The new configuration will be saved to SPIFFS for future boots.
+   When the device reaches CONFIG_MODE after repeated connection failures, join its password-protected `ESP_<device-id>` access point. Sign in with the dashboard credentials from `myconfig.h`, then save network settings or upload a firmware `.bin` file. Keep the device powered during OTA and do not disconnect it until it restarts.
 
 ## Task Breakdown
 

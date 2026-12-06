@@ -27,6 +27,9 @@
 /** Network libraries */
 #include <WiFiUdp.h>
 #include <ArduinoMqttClient.h>
+#include <WebServer.h>
+#include <DNSServer.h>
+#include <Update.h>
 
 /** Sensor and time libraries */
 #include "DHT.h"
@@ -43,8 +46,7 @@
 #endif
 #include "default_config.h"
 
-/** WiFi & MQTT setup helper libraries */
-#include <WiFiManager.h> /**< https://github.com/tzapu/WiFiManager */
+/** JSON support bundled with the Espressif ESP32 core */
 #include <cJSON.h>
 
 /** Display libraries based on configuration */
@@ -67,7 +69,12 @@
 /** Pin configuration for onboard LED and DHT sensor */
 #define LED_BUILTIN 2
 #define DHTPIN 12 /**< GPIO pin for DHT sensor */
+/** Define WOKWI_SIMULATION when using Wokwi's DHT22 component. */
+#ifdef WOKWI_SIMULATION
+#define DHTTYPE DHT22 /**< Wokwi currently simulates DHT22, not DHT11 */
+#else
 #define DHTTYPE DHT11 /**< DHT sensor type */
+#endif
 
 #ifndef WIFI_FAIL_THRESHOLD
 #define WIFI_FAIL_THRESHOLD 3
@@ -160,10 +167,12 @@ Adafruit_PCD8544 display(DC_PIN, CS_PIN, RST_PIN, &displaySPI); /**< PCD8544 Dis
 /** Sensor instance */
 DHT dht(DHTPIN, DHTTYPE); /**< DHT sensor */
 
-/** WiFi & MQTT instances */
-WiFiManager wifiMqttManager; /**< WiFi & MQTT configuration manager */
+/** WiFi, MQTT, and device web server instances */
 WiFiClient espClient; /**< WiFi client instance */
 MqttClient client(espClient); /**< MQTT client using the WiFi client */
+WebServer webServer(80);
+DNSServer dnsServer;
+bool configPortalActive = false;
 
 /** RTC instance */
 /** ---------------------- Struct Definitions ---------------------- */
@@ -380,61 +389,161 @@ String getChipIdHex() {
   return String(buf);
 }
 
+const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ESP32 DHT11 | Device Dashboard</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#18212f;font:15px/1.5 system-ui, sans-serif}.wrap{max-width:900px;margin:30px auto;padding:0 16px}header,.card,nav{background:#fff;border:1px solid #e1e7ef;border-radius:14px}header{padding:18px 22px;margin-bottom:16px}h1{font-size:21px;margin:0}h2{font-size:18px;margin:0 0 5px}.muted{color:#687386;font-size:13px;margin:0 0 18px}.layout{display:grid;grid-template-columns:210px 1fr;gap:16px}nav{padding:8px;height:max-content}.tab{width:100%;text-align:left;padding:12px;border:0;border-radius:8px;background:transparent;color:#526075;font:inherit;cursor:pointer}.tab.active{background:#edf4ff;color:#1749a8;font-weight:650}.card{padding:22px;margin-bottom:15px}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}input{width:100%;height:41px;padding:0 11px;border:1px solid #d5dde8;border-radius:8px;font:inherit}.btn{margin-top:18px;padding:11px 16px;border:0;border-radius:8px;background:#2563eb;color:white;font-weight:650;cursor:pointer}.filebox{padding:22px;border:1px dashed #b9c6d6;border-radius:10px;background:#f9fbfe}.filebox input{height:auto;margin-top:12px}.notice{padding:12px 14px;border-radius:9px;background:#fff7e5;color:#76520a;font-size:13px;margin-bottom:15px}@media(max-width:650px){.layout{grid-template-columns:1fr}nav{display:flex}.tab{text-align:center}.grid{grid-template-columns:1fr}.wrap{margin:16px auto}}
+</style></head><body><div class="wrap"><header><h1>ESP32 DHT11</h1><div class="muted" style="margin:2px 0 0">Device configuration and firmware updates</div></header>
+<div class="notice">Changes are saved to the device. The ESP32 will restart after saving settings or completing an update.</div>
+<div class="layout"><nav><button class="tab active" data-panel="settings">Network &amp; MQTT</button><button class="tab" data-panel="ota">Firmware update</button></nav><main>
+<section id="settings" class="panel active"><div class="card"><h2>Network and MQTT settings</h2><p class="muted">Enter the Wi-Fi and broker settings for this device.</p>
+<form action="/save" method="post"><div class="grid">
+<div><label for="ssid">Wi-Fi network name (SSID)</label><input id="ssid" name="ssid" required></div>
+<div><label for="wifiPass">Wi-Fi password</label><input id="wifiPass" name="wifiPass" type="password"></div>
+<div><label for="mqttServer">MQTT server</label><input id="mqttServer" name="mqttServer" required></div>
+<div><label for="mqttPort">MQTT port</label><input id="mqttPort" name="mqttPort" type="number" min="1" max="65535" value="1883" required></div>
+<div><label for="mqttClientID">Client ID</label><input id="mqttClientID" name="mqttClientID" required></div>
+<div><label for="mqttUser">MQTT username</label><input id="mqttUser" name="mqttUser"></div>
+<div><label for="mqttPass">MQTT password</label><input id="mqttPass" name="mqttPass" type="password"></div>
+<div><label for="publishTopic">Publish topic</label><input id="publishTopic" name="publishTopic" required></div>
+<div><label for="subscribeTopic">Subscribe topic</label><input id="subscribeTopic" name="subscribeTopic" required></div>
+</div><button class="btn" type="submit">Save settings</button></form></div></section>
+<section id="ota" class="panel"><div class="card"><h2>Firmware update</h2><p class="muted">Select a .bin firmware image compiled for this ESP32.</p>
+<form action="/update" method="post" enctype="multipart/form-data"><div class="filebox"><label for="firmware">Firmware file</label><input id="firmware" name="firmware" type="file" accept=".bin,application/octet-stream" required></div><button class="btn" type="submit">Upload and install</button></form>
+<p class="muted" style="margin:16px 0 0">Do not power off the device during an update. The device restarts when the upload succeeds.</p></div></section>
+</main></div></div><script>document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===b.dataset.panel))}));</script></body></html>
+)rawliteral";
+
+bool webAdminPasswordConfigured() {
+  return strlen(WEB_ADMIN_PASSWORD) >= 12 &&
+         strcmp(WEB_ADMIN_PASSWORD, "replace_with_a_long_random_password") != 0;
+}
+
+bool requireWebAuthentication() {
+  if (!webAdminPasswordConfigured()) {
+    webServer.send(503, "text/plain", "Set WEB_ADMIN_PASSWORD in the ignored local myconfig.h file, then recompile and upload.");
+    return false;
+  }
+  if (!webServer.authenticate(WEB_ADMIN_USER, WEB_ADMIN_PASSWORD)) {
+    webServer.requestAuthentication();
+    return false;
+  }
+  return true;
+}
+
+void handleDeviceWebRoot() {
+  if (!requireWebAuthentication()) return;
+  webServer.send_P(200, "text/html", DEVICE_WEB_PAGE);
+}
+
+void handleSaveWebConfig() {
+  if (!requireWebAuthentication()) return;
+  if (!webServer.hasArg("ssid") || !webServer.hasArg("mqttServer") ||
+      !webServer.hasArg("mqttPort") || !webServer.hasArg("mqttClientID") ||
+      !webServer.hasArg("publishTopic") || !webServer.hasArg("subscribeTopic")) {
+    webServer.send(400, "text/plain", "Required configuration fields are missing.");
+    return;
+  }
+
+  long mqttPort = webServer.arg("mqttPort").toInt();
+  if (webServer.arg("ssid").length() == 0 || webServer.arg("mqttServer").length() == 0 ||
+      mqttPort < 1 || mqttPort > 65535) {
+    webServer.send(400, "text/plain", "SSID, MQTT server, or MQTT port is invalid.");
+    return;
+  }
+
+  WifiSSID = webServer.arg("ssid");
+  WifiPass = webServer.arg("wifiPass");
+  MqttServer = webServer.arg("mqttServer");
+  MqttPort = static_cast<int>(mqttPort);
+  MqttClientID = webServer.arg("mqttClientID");
+  MqttUser = webServer.arg("mqttUser");
+  MqttPass = webServer.arg("mqttPass");
+  PublishTopic = webServer.arg("publishTopic");
+  SubscribeTopic = webServer.arg("subscribeTopic");
+  saveWiFiMQTTConfig();
+  deviceMode = NORMAL_MODE;
+  saveDeviceModeConfig();
+  webServer.send(200, "text/plain", "Settings saved. Restarting the device.");
+  delay(500);
+  ESP.restart();
+}
+
+void handleFirmwareUpload() {
+  if (!requireWebAuthentication()) return;
+  HTTPUpload &upload = webServer.upload();
+  if (upload.status == UPLOAD_FILE_START) {
+    Serial.printf("OTA upload started: %s\n", upload.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+  } else if (upload.status == UPLOAD_FILE_WRITE) {
+    if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) Update.printError(Serial);
+  } else if (upload.status == UPLOAD_FILE_END) {
+    if (Update.end(true)) {
+      Serial.printf("OTA upload complete: %u bytes\n", upload.totalSize);
+    } else {
+      Update.printError(Serial);
+    }
+  } else if (upload.status == UPLOAD_FILE_ABORTED) {
+    Update.abort();
+    Serial.println(F("OTA upload aborted."));
+  }
+}
+
+void handleFirmwareUpdateResult() {
+  if (!requireWebAuthentication()) return;
+  if (Update.hasError()) {
+    webServer.send(500, "text/plain", "Firmware update failed. See the serial log.");
+    return;
+  }
+  webServer.send(200, "text/plain", "Firmware update successful. Restarting the device.");
+  delay(500);
+  ESP.restart();
+}
+
+void configureDeviceWebRoutes() {
+  webServer.on("/", HTTP_GET, handleDeviceWebRoot);
+  webServer.on("/save", HTTP_POST, handleSaveWebConfig);
+  webServer.on("/update", HTTP_POST, handleFirmwareUpdateResult, handleFirmwareUpload);
+  webServer.onNotFound(handleDeviceWebRoot);
+}
+
 /**
- * @brief Begins the WiFi/MQTT configuration portal.
+ * @brief Starts the protected WiFi/MQTT configuration and OTA portal.
  *
- * Displays a configuration portal to update WiFi and MQTT settings.
- * After obtaining input, saves new settings and restarts the device.
+ * Starts a password-protected access point and services the captive portal until
+ * settings are saved or a firmware image is installed.
  */
 void beginWiFiMQTTConfig() {
-/** Use stored credentials if available */
-/** (Call loadWiFiMQTTConfig() if desired before proceeding) */
+  if (!webAdminPasswordConfigured()) {
+    Serial.println(F("Set WEB_ADMIN_PASSWORD in ignored myconfig.h before using the web portal."));
+    while (true) vTaskDelay(pdMS_TO_TICKS(1000));
+  }
 
-/** Generate an AP SSID based on the device's MAC address. */
-  String apSSID = "ESP_" + getChipIdHex();
-
-/** Define custom MQTT parameters for the configuration portal. */
-  WiFiManagerParameter custom_mqtt_server("server", "MQTT Server", MqttServer.c_str(), 40);
-  WiFiManagerParameter custom_mqtt_clientid("clientid", "MQTT Client ID", MqttClientID.c_str(), 40);
-  WiFiManagerParameter custom_mqtt_user("mqttuser", "MQTT User", MqttUser.c_str(), 40);
-  WiFiManagerParameter custom_mqtt_pass("mqttpass", "MQTT Password", MqttPass.c_str(), 40);
-  WiFiManagerParameter custom_publish_topic("pubtopic", "Publish Topic", PublishTopic.c_str(), 40);
-  WiFiManagerParameter custom_subscribe_topic("subtopic", "Subscribe Topic", SubscribeTopic.c_str(), 40);
-
-/** Add custom parameters to the WiFiManager. */
-  wifiMqttManager.addParameter(&custom_mqtt_server);
-  wifiMqttManager.addParameter(&custom_mqtt_clientid);
-  wifiMqttManager.addParameter(&custom_mqtt_user);
-  wifiMqttManager.addParameter(&custom_mqtt_pass);
-  wifiMqttManager.addParameter(&custom_publish_topic);
-  wifiMqttManager.addParameter(&custom_subscribe_topic);
-
-/** Add a custom HTML head element to display the MQTT port. */
-  wifiMqttManager.setCustomHeadElement("<p style='color:blue;text-align:center;'>MQTT Port is set to: 1883</p>");
-
-/** Launch the configuration portal; blocks until connection is successful. */
-  if (!wifiMqttManager.autoConnect(apSSID.c_str())) {
-    Serial.println(F("Failed to connect and hit timeout"));
+  String chipId = getChipIdHex();
+  String apSSID = "ESP_" + chipId;
+  String apPassword = chipId;
+  WiFi.mode(WIFI_AP);
+  if (!WiFi.softAP(apSSID.c_str(), apPassword.c_str())) {
+    Serial.println(F("Failed to start the configuration access point."));
     ESP.restart();
   }
 
-/** Save the received WiFi credentials. */
-  WifiSSID = WiFi.SSID();
-  WifiPass = WiFi.psk();
+  configPortalActive = true;
+  dnsServer.start(53, "*", WiFi.softAPIP());
+  configureDeviceWebRoutes();
+  webServer.begin();
+  Serial.print(F("Configuration network: "));
+  Serial.println(apSSID);
+  Serial.print(F("Configuration network password: "));
+  Serial.println(apPassword);
+  Serial.print(F("Open http://"));
+  Serial.println(WiFi.softAPIP());
 
-/** Save updated MQTT parameters. */
-  MqttServer = String(custom_mqtt_server.getValue());
-  MqttClientID = String(custom_mqtt_clientid.getValue());
-  MqttUser = String(custom_mqtt_user.getValue());
-  MqttPass = String(custom_mqtt_pass.getValue());
-  PublishTopic = String(custom_publish_topic.getValue());
-  SubscribeTopic = String(custom_subscribe_topic.getValue());
-
-/** Save new configuration to SPIFFS. */
-  saveWiFiMQTTConfig();
-
-  Serial.print(F("Connected to WiFi with SSID: "));
-  Serial.println(WifiSSID);
+  while (true) {
+    dnsServer.processNextRequest();
+    webServer.handleClient();
+    delay(2);
+  }
 }
 
 /**
@@ -555,7 +664,11 @@ void wifiTask(void *pvParameters) {
   while (true) {
     if (WiFi.status() == WL_CONNECTED) {
       wifiFailCount = 0;
-      if (!wasConnected) xEventGroupSetBits(displayEventGroup, DISPLAY_UPDATE_BIT);
+      if (!wasConnected) {
+        xEventGroupSetBits(displayEventGroup, DISPLAY_UPDATE_BIT);
+        Serial.print(F("Device web dashboard: http://"));
+        Serial.println(WiFi.localIP());
+      }
       wasConnected = true;
     } else {
       if (wasConnected) {
@@ -578,6 +691,8 @@ void wifiTask(void *pvParameters) {
         wifiFailCount = 0;
         wasConnected = true;
         xEventGroupSetBits(displayEventGroup, DISPLAY_UPDATE_BIT);
+        Serial.print(F("Device web dashboard: http://"));
+        Serial.println(WiFi.localIP());
       }
     }
     vTaskDelay(pdMS_TO_TICKS(1000));
@@ -639,7 +754,7 @@ void mqttTask(void *pvParameters) {
       snprintf(payload, sizeof(payload), "field1=%.2f&field2=%.2f&field3=%.2f&status=MQTTPUBLISH",
                sensorData.humidity, sensorData.temperature, sensorData.heatIndex);
       size_t payloadLength = strlen(payload);
-      if (client.beginMessage(PublishTopic.c_str(), payloadLength) &&
+      if (client.beginMessage(PublishTopic.c_str(), static_cast<unsigned long>(payloadLength)) &&
           client.write(reinterpret_cast<const uint8_t *>(payload), payloadLength) == payloadLength &&
           client.endMessage()) {
         Serial.println(String(F("Published: ")) + String(payload));
@@ -857,6 +972,13 @@ void setup() {
     ESP.restart();
   }
 
+  if (webAdminPasswordConfigured()) {
+    configureDeviceWebRoutes();
+    webServer.begin();
+  } else {
+    Serial.println(F("Web dashboard disabled: set WEB_ADMIN_PASSWORD in ignored myconfig.h."));
+  }
+
 /** Create FreeRTOS tasks */
   xTaskCreatePinnedToCore(wifiTask, "WiFiTask", 2048, NULL, 1, NULL, 0);
   xTaskCreatePinnedToCore(mqttTask, "MQTTTask", 3072, NULL, 1, NULL, 0);
@@ -870,5 +992,6 @@ void setup() {
  * The loop is left empty as FreeRTOS tasks handle the application logic.
  */
 void loop() {
-  vTaskDelay(pdMS_TO_TICKS(1000)); /**< Idle delay for main loop */
+  webServer.handleClient();
+  vTaskDelay(pdMS_TO_TICKS(10)); /**< Service HTTP requests while FreeRTOS handles device tasks */
 }

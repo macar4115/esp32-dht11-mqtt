@@ -30,5 +30,11 @@
 #ifndef SUBSCRIBE_TOPIC
 #define SUBSCRIBE_TOPIC "your_subscribe_topic"
 #endif
+#ifndef WEB_ADMIN_USER
+#define WEB_ADMIN_USER "admin"
+#endif
+#ifndef WEB_ADMIN_PASSWORD
+#define WEB_ADMIN_PASSWORD "replace_with_a_long_random_password"
+#endif
 
 #endif /**< DEFAULT_CONFIG_H */
