@@ -3,7 +3,7 @@
  * @brief ESP32 application reading DHT11 data, publishing via MQTT, and displaying info.
  *
  * Version: see FIRMWARE_VERSION.
- * Updated: 20/04/2025
+ * Updated: see FIRMWARE_BUILD_DATE.
  *
  * Reads data from a DHT sensor, publishes the data over MQTT,
  * and displays sensor readings on a selected display.
@@ -15,6 +15,7 @@
 /** ---------------------- Includes ---------------------- */
 
 #define FIRMWARE_VERSION "1.2"
+#define FIRMWARE_BUILD_DATE __DATE__
 
 /** Standard Arduino core library */
 #include <Arduino.h>
@@ -399,8 +400,8 @@ String getChipIdHex() {
 const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 <!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ESP32 DHT11 | Device Dashboard</title><style>
-*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#18212f;font:15px/1.5 system-ui, sans-serif}.wrap{max-width:900px;margin:30px auto;padding:0 16px}header,.card,nav{background:#fff;border:1px solid #e1e7ef;border-radius:14px}header{padding:18px 22px;margin-bottom:16px}h1{font-size:21px;margin:0}h2{font-size:18px;margin:0 0 5px}.muted{color:#687386;font-size:13px;margin:0 0 18px}.layout{display:grid;grid-template-columns:210px 1fr;gap:16px}nav{padding:8px;height:max-content}.tab{width:100%;text-align:left;padding:12px;border:0;border-radius:8px;background:transparent;color:#526075;font:inherit;cursor:pointer}.tab.active{background:#edf4ff;color:#1749a8;font-weight:650}.card{padding:22px;margin-bottom:15px}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}input{width:100%;height:41px;padding:0 11px;border:1px solid #d5dde8;border-radius:8px;font:inherit}.btn{margin-top:18px;padding:11px 16px;border:0;border-radius:8px;background:#2563eb;color:white;font-weight:650;cursor:pointer}.filebox{padding:22px;border:1px dashed #b9c6d6;border-radius:10px;background:#f9fbfe}.filebox input{height:auto;margin-top:12px}.notice{padding:12px 14px;border-radius:9px;background:#fff7e5;color:#76520a;font-size:13px;margin-bottom:15px}@media(max-width:650px){.layout{grid-template-columns:1fr}nav{display:flex}.tab{text-align:center}.grid{grid-template-columns:1fr}.wrap{margin:16px auto}}
-</style></head><body><div class="wrap"><header><h1>ESP32 DHT11</h1><div class="muted" style="margin:2px 0 0">Device configuration and firmware updates</div><div class="muted" style="margin:2px 0 0">Firmware version: {{FIRMWARE_VERSION}}</div></header>
+*{box-sizing:border-box}body{margin:0;background:#f4f7fb;color:#18212f;font:15px/1.5 system-ui, sans-serif}.wrap{max-width:900px;margin:30px auto;padding:0 16px}header,.card,nav{background:#fff;border:1px solid #e1e7ef;border-radius:14px}header{padding:18px 22px;margin-bottom:16px}h1{font-size:21px;margin:0}h2{font-size:18px;margin:0 0 5px}.muted{color:#687386;font-size:13px;margin:0 0 18px}.layout{display:grid;grid-template-columns:210px 1fr;gap:16px}nav{padding:8px;height:max-content}.tab{width:100%;text-align:left;padding:12px;border:0;border-radius:8px;background:transparent;color:#526075;font:inherit;cursor:pointer}.tab.active{background:#edf4ff;color:#1749a8;font-weight:650}.card{padding:22px;margin-bottom:15px}.panel{display:none}.panel.active{display:block}.grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}label{display:block;font-size:13px;font-weight:600;margin-bottom:5px}input,select{width:100%;height:41px;padding:0 11px;border:1px solid #d5dde8;border-radius:8px;font:inherit;background:#fff}.btn{margin-top:18px;padding:11px 16px;border:0;border-radius:8px;background:#2563eb;color:white;font-weight:650;cursor:pointer}.scan-row{display:flex;gap:8px;align-items:center}.scan-row .btn{margin:0;white-space:nowrap}.filebox{padding:22px;border:1px dashed #b9c6d6;border-radius:10px;background:#f9fbfe}.filebox input{height:auto;margin-top:12px}.notice{padding:12px 14px;border-radius:9px;background:#fff7e5;color:#76520a;font-size:13px;margin-bottom:15px}@media(max-width:650px){.layout{grid-template-columns:1fr}nav{display:flex}.tab{text-align:center}.grid{grid-template-columns:1fr}.wrap{margin:16px auto}}
+</style></head><body><div class="wrap"><header><h1>ESP32 DHT11</h1><div class="muted" style="margin:2px 0 0">Device configuration and firmware updates</div><div class="muted" style="margin:2px 0 0">Firmware version: {{FIRMWARE_VERSION}}</div><div class="muted" style="margin:2px 0 0">Firmware build date: {{FIRMWARE_BUILD_DATE}}</div></header>
 <div class="notice">Changes are saved to the device. The ESP32 will restart after saving settings or completing an update.</div>
 <div class="layout"><nav><button class="tab active" data-panel="live">Live monitor</button><button class="tab" data-panel="settings">Network &amp; MQTT</button><button class="tab" data-panel="ota">Firmware update</button></nav><main>
 <section id="live" class="panel active"><div class="card"><h2>Live device status</h2><p class="muted">Measurements refresh automatically every 2 seconds.</p><div class="grid">
@@ -408,6 +409,7 @@ const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 </div></div></section>
 <section id="settings" class="panel"><div class="card"><h2>Network and MQTT settings</h2><p class="muted">Enter the Wi-Fi and broker settings for this device.</p>
 <form action="/save" method="post"><div class="grid">
+<div><label for="wifiNetworks">Nearby Wi-Fi networks</label><div class="scan-row"><select id="wifiNetworks"><option value="">Select a network…</option></select><button class="btn" id="scanWifi" type="button">Scan</button></div><p class="muted" id="scanMessage" style="margin:5px 0 0">Choose a network or enter its name below.</p></div>
 <div><label for="ssid">Wi-Fi network name (SSID)</label><input id="ssid" name="ssid" required></div>
 <div><label for="wifiPass">Wi-Fi password</label><input id="wifiPass" name="wifiPass" type="password"></div>
 <div><label for="mqttServer">MQTT server</label><input id="mqttServer" name="mqttServer" required></div>
@@ -423,6 +425,8 @@ const char DEVICE_WEB_PAGE[] PROGMEM = R"rawliteral(
 <p class="muted" style="margin:16px 0 0">Do not power off the device during an update. The device restarts when the upload succeeds.</p></div></section>
 </main></div></div><script>
 document.querySelectorAll('.tab').forEach(b=>b.addEventListener('click',()=>{document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t===b));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===b.dataset.panel))}));
+document.getElementById('wifiNetworks').addEventListener('change',e=>{if(e.target.value)document.getElementById('ssid').value=e.target.value});
+document.getElementById('scanWifi').addEventListener('click',async()=>{const b=document.getElementById('scanWifi'),s=document.getElementById('wifiNetworks'),m=document.getElementById('scanMessage');b.disabled=true;b.textContent='Scanning…';m.textContent='Searching for nearby networks…';try{const r=await fetch('/api/wifi-scan',{cache:'no-store'});if(!r.ok)throw new Error('scan');const d=await r.json();s.replaceChildren(new Option('Select a network…',''));d.networks.forEach(n=>s.add(new Option(`${n.ssid} (${n.rssi} dBm)${n.secure?' · secured':''}`,n.ssid)));m.textContent=d.networks.length?`${d.networks.length} network(s) found. Select one, then enter its password.`:'No networks found. You can enter the SSID manually.'}catch(e){m.textContent='Scan failed. Check the device connection and try again.'}finally{b.disabled=false;b.textContent='Scan'}});
 async function refreshLiveStatus(){try{const r=await fetch('/api/status',{cache:'no-store'});if(!r.ok)throw new Error('status');const s=await r.json();document.getElementById('temperature').textContent=s.valid?s.temperature.toFixed(1)+' °C':'No valid sample';document.getElementById('humidity').textContent=s.valid?s.humidity.toFixed(1)+' %':'No valid sample';document.getElementById('heatIndex').textContent=s.valid?s.heatIndex.toFixed(1)+' °C':'No valid sample';document.getElementById('deviceTime').textContent=s.timeSynced?s.deviceTime:'Waiting for NTP…';document.getElementById('wifiStatus').textContent=s.wifiConnected?'Connected':'Disconnected';document.getElementById('mqttStatus').textContent=s.mqttConnected?'Connected':'Disconnected';document.getElementById('sampleAge').textContent=s.valid?s.sampleAgeSeconds+' sec ago':'Waiting for sensor…'}catch(e){document.getElementById('wifiStatus').textContent='Status unavailable'}}
 refreshLiveStatus();setInterval(refreshLiveStatus,2000);
 </script></body></html>
@@ -449,6 +453,7 @@ void handleDeviceWebRoot() {
   if (!requireWebAuthentication()) return;
   String page = FPSTR(DEVICE_WEB_PAGE);
   page.replace("{{FIRMWARE_VERSION}}", FIRMWARE_VERSION);
+  page.replace("{{FIRMWARE_BUILD_DATE}}", FIRMWARE_BUILD_DATE);
   webServer.send(200, "text/html", page);
 }
 
@@ -487,6 +492,55 @@ void handleLiveStatus() {
            timeSynchronized ? "true" : "false", deviceTime,
            WiFi.status() == WL_CONNECTED ? "true" : "false",
            client.connected() ? "true" : "false");
+  webServer.sendHeader("Cache-Control", "no-store");
+  webServer.send(200, "application/json", json);
+}
+
+void appendJsonEscapedString(String &json, const String &value) {
+  for (size_t i = 0; i < value.length(); ++i) {
+    uint8_t character = static_cast<uint8_t>(value[i]);
+    if (character == '"' || character == '\\') {
+      json += '\\';
+      json += static_cast<char>(character);
+    } else if (character == '\n') {
+      json += F("\\n");
+    } else if (character == '\r') {
+      json += F("\\r");
+    } else if (character == '\t') {
+      json += F("\\t");
+    } else if (character < 0x20) {
+      char escapedCharacter[7];
+      snprintf(escapedCharacter, sizeof(escapedCharacter), "\\u%04x", character);
+      json += escapedCharacter;
+    } else {
+      json += static_cast<char>(character);
+    }
+  }
+}
+
+void handleWiFiScan() {
+  if (!requireWebAuthentication()) return;
+
+  int networkCount = WiFi.scanNetworks(false, false);
+  if (networkCount < 0) {
+    webServer.send(500, "application/json", "{\"error\":\"Wi-Fi scan failed\"}");
+    return;
+  }
+
+  String json;
+  json.reserve(static_cast<unsigned int>(networkCount) * 80 + 20);
+  json = F("{\"networks\":[");
+  for (int i = 0; i < networkCount; ++i) {
+    if (i > 0) json += ',';
+    json += F("{\"ssid\":\"");
+    appendJsonEscapedString(json, WiFi.SSID(i));
+    json += F("\",\"rssi\":");
+    json += String(WiFi.RSSI(i));
+    json += F(" ,\"secure\":");
+    json += WiFi.encryptionType(i) == WIFI_AUTH_OPEN ? F("false}") : F("true}");
+  }
+  json += F("]}");
+  WiFi.scanDelete();
   webServer.sendHeader("Cache-Control", "no-store");
   webServer.send(200, "application/json", json);
 }
@@ -558,6 +612,7 @@ void handleFirmwareUpdateResult() {
 void configureDeviceWebRoutes() {
   webServer.on("/", HTTP_GET, handleDeviceWebRoot);
   webServer.on("/api/status", HTTP_GET, handleLiveStatus);
+  webServer.on("/api/wifi-scan", HTTP_GET, handleWiFiScan);
   webServer.on("/save", HTTP_POST, handleSaveWebConfig);
   webServer.on("/update", HTTP_POST, handleFirmwareUpdateResult, handleFirmwareUpload);
   webServer.onNotFound(handleDeviceWebRoot);
@@ -578,7 +633,7 @@ void beginWiFiMQTTConfig() {
   String chipId = getChipIdHex();
   String apSSID = "ESP_" + chipId;
   String apPassword = chipId;
-  WiFi.mode(WIFI_AP);
+  WiFi.mode(WIFI_AP_STA);
   if (!WiFi.softAP(apSSID.c_str(), apPassword.c_str())) {
     Serial.println(F("Failed to start the configuration access point."));
     ESP.restart();
@@ -977,6 +1032,8 @@ void setup() {
   Serial.println(F("DHT Sensor with MQTT, Display Selection, and FreeRTOS"));
   Serial.print(F("Firmware version: "));
   Serial.println(FIRMWARE_VERSION);
+  Serial.print(F("Firmware build date: "));
+  Serial.println(FIRMWARE_BUILD_DATE);
 
 /** Initialize SPIFFS early if needed */
   if (!SPIFFS.begin(true)) {
